@@ -11,8 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mail_sim as mail
 from synthetic import schedule
 
-st.set_page_config(page_title="TEST · Giáo vụ SĐH · Cả kỳ",page_icon="🧪",layout="wide")
+st.set_page_config(page_title="TEST · Giáo vụ SĐH · Điều chỉnh lịch",page_icon="🧪",layout="wide")
 import dashboard as ui
+import changes
 ui.start()
 ss=st.session_state
 
@@ -48,19 +49,29 @@ if "role" not in ss:
 rows,notes,conflicts=schedule()
 
 admin=ss.role=="Giáo vụ"
+if admin:
+    ss.setdefault("changes",[])
+    if ss.changes:
+        rows=changes.apply_history(rows,ss.changes)
 with st.sidebar:
     ui.brand()
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
     pages=["Lịch giảng"]
     if admin:
-        pages=["Tổng quan",*pages,"Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
-    page=st.radio("Điều hướng",pages)
+        pages=["Tổng quan",*pages,"Điều chỉnh lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
+    page=st.radio("Điều hướng",pages,key="route")
     st.divider()
     st.caption(ss.role+" · Dữ liệu chỉ tồn tại trong phiên này.")
     if st.button("Đăng xuất"):
         ss.clear()
         st.rerun()
 if page in ("Tổng quan","Lịch giảng"):
+    if admin:
+        def open_editor():
+            ss.route="Điều chỉnh lịch"
+        st.button("Xem bản nháp" if "calendar_draft" in ss else "Đổi ngày hoặc ca",on_click=open_editor)
+        if ss.changes:
+            st.caption(f"{len(ss.changes)} thay đổi lịch trong phiên TEST")
     if st.toggle("Toàn bộ 32 lịch · Xem cả kỳ",key="full_term_view"):
         ui.full_term(rows)
         st.stop()
@@ -76,6 +87,9 @@ if page=="Lịch giảng":
         st.warning(msg)
     st.stop()
 if not admin:
+    st.stop()
+if page=="Điều chỉnh lịch":
+    changes.edit(rows)
     st.stop()
 if page=="Xem mẫu GĐ2":
     st.caption("Mẫu tương tác độc lập · Thay đổi sẽ mất khi tải lại.")

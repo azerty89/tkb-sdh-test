@@ -123,3 +123,33 @@ class SiteTests(unittest.TestCase):
             self.assertEqual(len(a.expander),1)
             self.assertIn("TEST-32",a.expander[0].label)
             self.press("Đăng xuất")
+
+    def test_revise(self):
+        from datetime import timedelta
+        from synthetic import schedule
+        from changes import problems,apply_history
+        rows=schedule()[0]
+        old=rows[0]
+        self.assertTrue(problems(rows,old,old._replace(shift="C1")))
+        self.login(self.admin)
+        a=self.app
+        self.press("Đổi ngày hoặc ca")
+        a.selectbox[0].select("TEST-13").run()
+        a.selectbox[2].select("C1").run()
+        self.press("Lưu nháp và kiểm tra")
+        self.assertTrue(a.error)
+        self.assertTrue(next(b for b in a.button if b.label=="Duyệt thử").disabled)
+        self.press("Bỏ nháp")
+        self.assertEqual(a.selectbox[2].value,"Sáng")
+        new=next(r for r in (old._replace(session_date=old.session_date+timedelta(days=n))
+                             for n in range(1,20)) if not problems(rows,old,r))
+        a.date_input[0].set_value(new.session_date).run()
+        self.press("Lưu nháp và kiểm tra")
+        self.assertEqual(a.session_state["changes"],[])
+        self.press("Duyệt thử")
+        revised=apply_history(rows,a.session_state["changes"])
+        self.assertIn(new,revised)
+        self.assertNotIn(old,revised)
+        self.assertEqual(len(revised),540)
+        self.press("Hoàn tác lần gần nhất")
+        self.assertEqual(a.session_state["changes"],[])
