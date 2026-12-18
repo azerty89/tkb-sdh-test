@@ -103,3 +103,9 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(a.date_input[0].value,part[0].session_date)
         a.main.radio[0].set_value("Danh sách").run()
         self.assertEqual(len(a.dataframe[1].value),len(part))
+
+    def test_old_cache_is_ignored(self):
+        with patch("streamlit.cache_data",side_effect=TypeError("obsolete row schema")):
+            self.login(self.viewer,"Chỉ xem lịch")
+            self.assertEqual(len(self.app.dataframe[0].value),32)
+            self.assertEqual(self.app.metric[1].value,"540")

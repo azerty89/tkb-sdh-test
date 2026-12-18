@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mail_sim as mail
 from synthetic import schedule
 
-st.set_page_config(page_title="TEST · Giáo vụ SĐH",page_icon="🧪",layout="wide")
+st.set_page_config(page_title="TEST · Giáo vụ SĐH · 32 lịch",page_icon="🧪",layout="wide")
 import dashboard as ui
 ui.start()
 ss=st.session_state
@@ -44,12 +44,8 @@ if "role" not in ss:
     st.stop()
 
 
-@st.cache_data
-def timetable():
-    return schedule()
-
-
-rows,notes,conflicts=timetable()
+# Read the small fixture directly. Cached rows from previous releases had fewer fields.
+rows,notes,conflicts=schedule()
 
 admin=ss.role=="Giáo vụ"
 with st.sidebar:
