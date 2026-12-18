@@ -24,7 +24,7 @@ class SiteTests(unittest.TestCase):
 
     def test_role(self):
         self.login(self.viewer,"Chỉ xem lịch")
-        self.assertEqual(self.app.radio[0].options,["Lịch giảng"])
+        self.assertEqual(self.app.sidebar.radio[0].options,["Lịch giảng"])
         self.assertEqual(self.app.metric[1].value,"540")
         self.press("Đăng xuất")
         self.assertFalse(self.app.metric)
@@ -43,6 +43,7 @@ class SiteTests(unittest.TestCase):
     def test_restore_and_stop(self):
         a=self.app
         self.login(self.admin)
+        a.radio[0].set_value("Email & nhắc việc").run()
         self.press("Duyệt gửi mô phỏng")
         a.radio[0].set_value("Nhật ký & khôi phục").run()
         self.press("Tạo bản sao")
@@ -67,3 +68,20 @@ class SiteTests(unittest.TestCase):
         self.app.radio[0].set_value("Xem mẫu GĐ2").run()
         self.assertFalse(self.app.exception)
         self.assertTrue(self.app.get("iframe") or self.app.get("html"))
+
+    def test_dashboard(self):
+        self.login(self.admin)
+        a=self.app
+        self.assertEqual(a.metric[0].value,"16")
+        a.sidebar.radio[0].set_value("Công việc").run()
+        a.text_input[0].input("Soát đề cương")
+        self.press("Tạo công việc")
+        self.assertIn("Soát đề cương",a.checkbox[0].label)
+        a.checkbox[0].check().run()
+        a.sidebar.radio[0].set_value("Tổng quan").run()
+        self.assertEqual(a.metric[2].value,"3")
+        a.sidebar.radio[0].set_value("Lịch giảng").run()
+        for mode in ["Ngày","Tuần","Tháng","Danh sách"]:
+            a.main.radio[0].set_value(mode).run()
+            self.assertFalse(a.exception)
+        self.assertEqual(len(a.dataframe[0].value),540)

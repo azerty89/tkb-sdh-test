@@ -12,12 +12,8 @@ import mail_sim as mail
 from synthetic import schedule
 
 st.set_page_config(page_title="TEST · Giáo vụ SĐH",page_icon="🧪",layout="wide")
-st.markdown("""<style>
-.block-container{max-width:1200px;padding-top:3.6rem}
-.testflag{background:#103750;color:#fff;border-radius:12px;padding:15px 20px;
-font-size:15px;letter-spacing:.3px;border-left:7px solid #efb44f}
-[data-testid="stMetric"]{padding:12px 16px;background:#edf6f6;color:#113e4b;border-radius:12px}
-</style><div class="testflag"><b>TEST · DỮ LIỆU THỬ NGHIỆM</b>　/　Không gửi thư thật · Không ghi vào hệ thống chính</div>""",unsafe_allow_html=True)
+import dashboard as ui
+ui.start()
 ss=st.session_state
 
 
@@ -54,13 +50,14 @@ def timetable():
 
 
 rows,notes,conflicts=timetable()
+rows.sort(key=lambda r:(r.session_date,r.shift!="Sáng",r.schedule_id))
 admin=ss.role=="Giáo vụ"
 with st.sidebar:
-    st.header("TKB · SĐH")
+    ui.brand()
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
     pages=["Lịch giảng"]
     if admin:
-        pages=["Email & nhắc việc",*pages,"Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
+        pages=["Tổng quan",*pages,"Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
     page=st.radio("Điều hướng",pages)
     st.divider()
     st.caption(ss.role+" · Dữ liệu chỉ tồn tại trong phiên này.")
@@ -73,11 +70,7 @@ if page=="Lịch giảng":
     a.metric("Mã lịch",len({r.schedule_id for r in rows}))
     b.metric("Dòng lịch theo tổ",len(rows))
     c.metric("Trùng GV hoặc phòng",len(conflicts))
-    lecturer=st.selectbox("Giảng viên",["Tất cả"]+sorted({r.lecturer for r in rows}))
-    st.dataframe([{"Ngày":r.session_date,"Ca":r.shift,"Mã lịch":r.schedule_id,"Bài":r.stt,
-                   "Tổ":r.group_label,"Giảng viên":r.lecturer,"Phòng":r.room}
-                  for r in sorted(rows,key=lambda x:x.session_date)
-                  if lecturer=="Tất cả" or r.lecturer==lecturer],hide_index=True,width="stretch")
+    ui.calendar_view(rows,ss.clock.date() if admin and "clock" in ss else datetime(2027,3,15).date())
     for msg in notes:
         st.warning(msg)
     st.stop()
@@ -116,6 +109,13 @@ labels={"pending":"Chờ duyệt","sent":"Chờ phản hồi","received":"Đã n
         "revision":"Cần bổ sung","bounced":"Lỗi địa chỉ","approved":"Hoàn thành","done":"Hoàn thành"}
 st.title(page)
 st.caption("Đồng hồ mô phỏng · "+ss.clock.strftime("%d/%m/%Y %H:%M")+" · Giờ Việt Nam")
+ss.setdefault("jobs",[])
+if page=="Tổng quan":
+    ui.overview(rows,ss.clock.date(),tasks,ss.jobs)
+    st.stop()
+if page=="Công việc":
+    ui.work(rows,ss.clock.date(),ss.jobs)
+    st.stop()
 if page=="Nhật ký & khôi phục":
     st.info("Bản sao nằm trong phiên TEST hiện tại. Đăng xuất sẽ xóa cả bản sao.")
     left,right=st.columns(2)

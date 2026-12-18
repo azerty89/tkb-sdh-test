@@ -1,0 +1,141 @@
+from calendar import Calendar
+from datetime import date, timedelta
+from html import escape
+import streamlit as st
+
+DAYS = ['T2','T3','T4','T5','T6','T7','CN']
+
+
+def start():
+    from pathlib import Path
+    st.html(Path(__file__).with_name("style.css"))
+    st.html('<div class="testline"><strong>TEST</strong>Dữ liệu giả · Không gửi thư thật · Không ghi vào hệ thống chính</div>')
+
+
+def brand():
+    st.html("""<div class="brand">
+    Giáo vụ Sau đại học<small>Dược lý · Dược lâm sàng</small></div>""")
+
+
+def cards(items):
+    return ''.join(f'<div class="slot s{(int(r.schedule_id[-2:])+int(r.schedule_id[-2:])//8)%4}"><b>{r.shift} · {r.schedule_id}</b>'
+                   f'Bài {r.stt} · Tổ {r.group_label}<small>{r.lecturer} · {r.room}</small></div>'
+                   for r in items)
+
+
+def table(items):
+    st.dataframe([{"Ngày":r.session_date,"Ca":r.shift,"Mã lịch":r.schedule_id,"Bài":r.stt,
+                   "Tổ":r.group_label,"Giảng viên":r.lecturer,"Phòng":r.room}
+                  for r in items],hide_index=True,width="stretch",height=310)
+
+
+def daily(rows, today):
+    return [r for r in rows if r.session_date==today]
+
+
+def overview(rows,today,tasks,jobs):
+    current=daily(rows,today)
+    due=sorted([(date.fromisoformat(t["due"]),t["title"]) for t in tasks.values()
+                if t["status"] not in ("approved","done","received")] +
+               [(j["due"],j["title"]) for j in jobs if not j["done"]])
+    a,b,c=st.columns(3)
+    a.metric("Lịch theo tổ hôm nay",len(current))
+    b.metric("Chờ phản hồi",sum(t["status"]=="sent" for t in tasks.values()))
+    c.metric("Đến hạn hoặc quá hạn",sum(day<=today for day,_ in due))
+    monday=today-timedelta(days=today.weekday())
+    counts=[len(daily(rows,monday+timedelta(days=i))) for i in range(7)]
+    bars=''.join(f'<div>{n}<i style="height:{105*n/max(1,max(counts)):.0f}px"></i>{label}</div>'
+                 for n,label in zip(counts,DAYS))
+    todo=''.join(f'<div class="entry">{escape(title)}<span>{d:%d/%m}</span></div>' for d,title in due[:4])
+    st.html(f'<div class="pair"><div class="panel"><h3>Lịch theo tổ trong tuần · {monday:%d/%m} – {monday+timedelta(days=6):%d/%m}</h3>'
+            f'<div class="bars">{bars}</div></div><div class="panel"><h3>Việc cần làm</h3>{todo or "Đã hoàn tất"}</div></div>')
+    st.subheader("Lịch giảng hôm nay")
+    if current:
+        table(current)
+    else:
+        st.info("Hôm nay không có lịch giảng.")
+
+
+def work(rows,today,jobs):
+    left,right=st.columns([1.25,1])
+    with right:
+        st.subheader("Việc cá nhân")
+        with st.form("add",clear_on_submit=True):
+            name=st.text_input("Tên công việc",max_chars=120)
+            due=st.date_input("Hạn xử lý",today,format="DD/MM/YYYY")
+            if st.form_submit_button("Tạo công việc",type="primary"):
+                if name.strip() and due:
+                    jobs.append(dict(title=name.strip(),due=due,done=False))
+                else:
+                    st.warning("Nhập tên và hạn xử lý.")
+        for i,j in sorted(enumerate(jobs),key=lambda pair:pair[1]["due"]):
+            j["done"]=st.checkbox(f'{j["due"]:%d/%m} · {j["title"]}',value=j["done"],key=f'job{i}')
+        st.caption("Đánh dấu để hoàn thành. Việc cá nhân chỉ lưu trong phiên, tách riêng bản sao email.")
+    with left:
+        d=st.date_input("Lịch trong ngày",today,format="DD/MM/YYYY")
+        st.html(cards(daily(rows,d)) or "Ngày này không có lịch.")
+
+
+def calendar_view(rows,today):
+    ss=st.session_state
+    ss.setdefault("focus_day",today)
+    if not ss.focus_day:
+        ss.focus_day=today
+    mode=st.radio("Chế độ xem",["Ngày","Tuần","Tháng","Danh sách"],index=1,horizontal=True)
+    a,b=st.columns(2)
+    teacher=a.selectbox("Giảng viên",["Tất cả"]+sorted({r.lecturer for r in rows}))
+    code=b.selectbox("Mã lịch",["Tất cả"]+sorted({r.schedule_id for r in rows}))
+    items=[r for r in rows if teacher in ("Tất cả",r.lecturer) and code in ("Tất cả",r.schedule_id)]
+    if mode=="Danh sách":
+        if items:
+            table(items)
+        else:
+            st.info("Không có lịch phù hợp.")
+        return
+
+    def move(step):
+        d=ss.focus_day or today
+        if not step:
+            d=today
+        elif mode=="Tháng":
+            d=(d.replace(day=1)+timedelta(days=32 if step>0 else -1)).replace(day=1)
+        else:
+            d+=timedelta(days=step*(7 if mode=="Tuần" else 1))
+        ss.focus_day=d
+
+    with st.container(horizontal=True):
+        st.button("‹ Trước",on_click=move,args=(-1,))
+        st.button("Hôm nay",on_click=move,args=(0,))
+        st.button("Sau ›",on_click=move,args=(1,))
+        d=st.date_input("Ngày xem",key="focus_day",format="DD/MM/YYYY",label_visibility="collapsed",width=170)
+    if not d:
+        st.info("Chọn ngày xem.")
+        return
+    if mode=="Ngày":
+        st.html(cards(daily(items,d)) or "Không có lịch phù hợp.")
+    elif mode=="Tháng":
+        st.subheader(f"Tháng {d.month}/{d.year}")
+        html=''.join(f'<b>{label}</b>' for label in DAYS)
+        for day in Calendar().itermonthdates(d.year,d.month):
+            n=len(daily(items,day))
+            css="activeDay" if day==d else ""
+            html+=f'<div class="{css}">{day.day}<small>{n or "–"}</small></div>' if day.month==d.month else '<span></span>'
+        st.html('<div class="month">'+html+'</div>')
+        st.caption("Số dòng lịch theo tổ mỗi ngày. Chọn ngày xem và chuyển sang Ngày để xem chi tiết.")
+    else:
+        monday=d-timedelta(days=d.weekday())
+        st.caption("Mở + ca để xem các buổi còn lại. Màu thẻ phân biệt các mã lịch.")
+        html=""
+        for i,label in enumerate(DAYS):
+            day=monday+timedelta(days=i)
+            group=daily(items,day)
+            css="activeDay" if day==d else ""
+            html+=f'<div class="day {css}"><header>{label} · {day:%d/%m}</header>'
+            for shift in ("Sáng","Chiều"):
+                part=[r for r in group if r.shift==shift]
+                if part:
+                    html+=cards(part[:1])
+                    if len(part)>1:
+                        html+=f'<details><summary>+{len(part)-1} ca {shift.lower()}</summary>{cards(part[1:])}</details>'
+            html+='</div>' if group else 'Trống</div>'
+        st.html('<div class="week">'+html+'</div>')
