@@ -57,3 +57,13 @@ class SiteTests(unittest.TestCase):
         self.press("Khôi phục bản sao")
         self.assertEqual(a.session_state["sim"]["tasks"]["TEST-01"]["status"],"sent")
         self.assertEqual(a.session_state["clock"].day,15)
+
+    def test_stage_preview(self):
+        self.login(self.admin)
+        self.app.radio[0].set_value("Kiểm tra giao ca").run()
+        self.assertTrue(self.app.error and self.app.warning)
+        self.app.slider[0].set_value(50).run()
+        self.assertTrue(self.app.success)
+        self.app.radio[0].set_value("Xem mẫu GĐ2").run()
+        self.assertFalse(self.app.exception)
+        self.assertTrue(self.app.get("iframe") or self.app.get("html"))

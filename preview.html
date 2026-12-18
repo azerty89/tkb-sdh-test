@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'">
+<title>Nhịp tuần · Bản mẫu giáo vụ</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#16314a;--p:#006c67;--line:#dce4e9;--gray:#536879}
+body{margin:0;background:#f3f6f8;color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+button,select,input{font:inherit;min-height:44px;border:1px solid var(--line);border-radius:11px;background:white;color:inherit;padding:8px 12px;cursor:pointer;max-width:100%}
+button{font-weight:600}button:hover{background:#ebf5f4}button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #e9a94d;outline-offset:2px}
+select,input{font-size:16px;min-width:0;width:100%}
+header{background:white;border-bottom:1px solid var(--line)}
+.wrap{max-width:1110px;margin:auto;padding:15px}
+.flex{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.between{justify-content:space-between}
+.logo{background:var(--p);color:white;width:40px;height:40px;border-radius:13px;display:grid;place-items:center}
+.brand{font-weight:750;font-size:16px;line-height:1.3}
+small,.secondary{color:var(--gray);font-size:13px;font-weight:450}
+#role{width:auto;max-width:47%;font-size:14px;padding:6px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,4vw,34px);letter-spacing:-.7px}h2{font-size:20px;letter-spacing:-.4px}h3{font-size:16px}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:4;background:white;border-top:1px solid var(--line);display:flex;padding:5px 8px calc(5px + env(safe-area-inset-bottom))}
+nav button{border:0;flex:1;padding:10px 2px;color:var(--gray);font-size:14px}
+nav .on{background:#e0f4f1;color:var(--p)}
+.tag{font-weight:700;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#805009;background:#ffefcc;border-radius:6px;padding:5px 8px}
+#notice{font-size:13px;margin:0 0 14px}
+.hero{background:#10364a;color:white;border-radius:20px;padding:20px;position:relative;overflow:hidden;isolation:isolate}
+.hero:after{content:"";position:absolute;border:1px solid #4ea7a664;box-shadow:0 0 0 26px #4ea7a622,0 0 0 52px #4ea7a622,0 0 0 78px #4ea7a622;border-radius:50%;height:260px;width:260px;right:-158px;top:-160px;z-index:-1}
+.hero p{color:#abe4db;font-size:14px}.hero h1{margin:3px 0 15px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;font-size:13px;color:#d1e6eb}.stats b{display:block;color:white;font-size:26px;line-height:1.25}.stats div+div{border-left:1px solid #ffffff39;padding-left:12px}
+.box{margin-top:15px;border-radius:18px;border:1px solid var(--line);padding:15px;background:white}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:14px 0 4px}
+.days button{padding:6px 0;display:grid;gap:1px;justify-items:center;font-size:12px;border-color:transparent;color:var(--gray);background:#f3f6f8}
+.days b{font-size:17px;color:var(--ink)}.days .picked,.primary{background:var(--p);color:white;border-color:transparent}.days .picked b{color:white}.primary:hover{background:#005759}
+.dots{display:flex;gap:2px;min-height:5px;margin:4px auto}.dots i{width:5px;height:5px;border-radius:50%;background:#16a499}.picked .dots i{background:#a4f2de}
+.link{color:var(--p);border:none;padding:5px 4px;font-size:14px}
+.row{display:grid;grid-template-columns:53px 1fr;gap:9px;border-top:1px solid var(--line);padding:15px 0}
+.time{font-weight:700;font-variant-numeric:tabular-nums}
+.details{padding-left:12px;border-left:3px solid #16a499}
+.row:nth-child(even) .details{border-color:#8186db}
+.code{font-size:12px;font-weight:650;color:var(--gray)}
+.details p{margin:4px 0;color:var(--gray);font-size:14px}
+.filters{display:grid;gap:8px;margin:14px 0}
+#main{margin-bottom:90px}
+.empty{padding:24px 5px;color:var(--gray)}
+aside{background:#fff7e7;border-radius:14px;padding:12px;margin-top:14px}
+label{display:block;font-weight:600;margin-top:12px;font-size:14px}label select{display:block;margin-top:4px}
+dialog{max-width:min(92vw,470px);width:100%;border:none;color:var(--ink);padding:20px;border-radius:18px}dialog::backdrop{background:#10273f88}
+.actions{margin-top:20px}.warn{color:#9c371f;margin-top:10px}
+.diff{margin:12px 0;padding:12px;border-radius:10px;background:#f3f6f8}
+.diff div+div{margin-top:5px;color:var(--p);font-weight:600}
+[hidden]{display:none!important}
+#status:not(:empty){background:#def2ec;padding:12px;border-radius:12px;margin-bottom:12px}
+@media(min-width:760px){
+.wrap{padding:18px 30px}nav{position:static;padding:0;border:0;gap:8px;order:1}nav button{width:auto;flex:auto;padding:10px 18px}#role{order:2}
+.box,.hero{padding:24px}.stats b{font-size:32px}.hero{display:grid;grid-template-columns:1fr 1fr;align-items:center}.hero h1{margin:0}
+.days button{grid-template-columns:1fr 1fr;align-items:center;font-size:14px;padding:12px}.dots{grid-column:1/3}
+.filters{grid-template-columns:2fr 1fr 1fr}.row{grid-template-columns:85px 1fr auto;align-items:center}.row .link{grid-column:3}.details{padding-left:18px}
+}
+@media(max-width:759px){.row .link{grid-column:2;justify-self:start;min-height:40px}.row{gap:2px}.box{padding:13px}.actions button{flex:1}#notice{gap:6px}}
+</style>
+<header><div class="wrap flex between">
+<div class="flex"><span class="logo"><svg viewBox="0 0 24 24" width="25" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5"/></svg></span><div class="brand">Giáo vụ SĐH<br><small>Bản mẫu 02</small></div></div>
+<select id="role" aria-label="Vai trò mô phỏng"><option>Giáo vụ</option><option>Giảng viên</option><option>Trưởng môn</option></select>
+<nav aria-label="Trang"></nav></div></header>
+<main class="wrap" id="main">
+<div class="flex between" id="notice"><span class="tag">TEST · Dữ liệu giả</span><small>Chỉ lưu trong tab · Không gửi thư</small></div>
+<div id="status" role="status"></div>
+<section id="home" class="hero"><div><p>Tuần 15 – 21 tháng 3, 2027</p><h1>Điều hành tuần</h1></div><div class="stats"></div></section>
+<aside id="alert" hidden></aside>
+<section class="box" id="week">
+<div class="flex between"><h2>Lịch tuần</h2><button id="all" class="link">Cả tuần</button></div>
+<div class="days"></div><small>Mỗi chấm là một buổi theo bộ lọc.</small>
+<div class="filters"><input id="q" type="search" placeholder="Tìm lớp, phòng, học phần…" aria-label="Tìm kiếm">
+<select id="teacher" aria-label="Lọc giảng viên"><option value="">Mọi giảng viên</option><option>GV 01</option><option>GV 02</option><option>GV 03</option></select>
+<select id="shift" aria-label="Lọc ca"><option value="">Mọi ca</option><option>Sáng</option><option>Chiều</option></select></div>
+<div class="flex between"><h3 id="heading"></h3><button id="clear" class="link">Xóa bộ lọc</button></div>
+<div id="rows"></div></section>
+<section class="box" id="review" hidden></section>
+<dialog id="edit" aria-labelledby="dtitle"><form id="form">
+<small>ĐIỀU CHỈNH · MÔ PHỎNG</small><h2 id="dtitle"></h2><p id="original" class="secondary"></p>
+<label>Ngày học<select id="day"></select></label>
+<label>Ca học<select id="slot"><option>Sáng</option><option>Chiều</option></select></label>
+<label>Phòng<select id="room"><option>P.101</option><option>P.202</option><option>P.303</option></select></label>
+<p id="error" class="warn" role="alert"></p>
+<div class="flex actions"><button type="button" id="cancel">Hủy</button><button class="primary" id="save">Lưu nháp</button></div>
+</form></dialog>
+</main>
+<script>
+const $=id=>document.getElementById(id), nav=document.querySelector('nav')
+const days=['Thứ Hai','Thứ Ba','Thứ Tư','Thứ Năm','Thứ Sáu','Thứ Bảy','Chủ nhật']
+const date=d=>days[d]+', '+(15+d)+'/03'
+const fmt=x=>date(x.day)+' · '+x.slot+' · '+x.room
+const data=[
+[0,0,0,0,0],[0,0,1,1,1],[0,1,2,2,0],[1,0,1,0,2],[1,1,0,1,1],
+[2,0,2,2,2],[2,1,0,0,0],[3,0,1,1,1],[3,1,2,2,2],[4,0,0,0,1],[5,0,1,1,0]
+].map(([day,slot,m,g,r],id)=>({id,day,slot:['Sáng','Chiều'][slot],room:['P.101','P.202','P.303'][r],teacher:'GV 0'+(g+1),code:'HP0'+(m+1),group:['Cao học A','Chuyên khoa B','Cao học C'][m],title:['Phân tích dữ liệu','Thiết kế nghiên cứu','Thực hành chuyên môn'][m]}))
+let tab=0,chosen=0,drafts={},active
+const role=()=>$('role').selectedIndex
+const allowed=x=>role()===0|| (role()===1?x.teacher==='GV 01':x.code==='HP01')
+const list=()=>Object.values(drafts)
+const clean=x=>x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d')
+function conflict(x){
+ const hit=data.find(y=>x.id!==y.id&&x.day===y.day&&x.slot===y.slot&&(x.teacher===y.teacher||x.room===y.room||x.group===y.group))
+ if(!hit)return ''
+ return 'Trùng '+(hit.teacher===x.teacher?'giảng viên':hit.group===x.group?'lớp':'phòng')+' với '+hit.code+' · '+hit.group+'. Hãy đổi ngày, ca hoặc phòng.'
+}
+function render(){
+ const mine=data.filter(allowed),n=list().length
+ nav.innerHTML=['Tổng quan','Lịch tuần',...(!role()?['Nháp ('+n+')']:[])].map((x,i)=>'<button data-tab="'+i+'" class="'+(tab===i?'on':'')+'" aria-pressed="'+(tab===i)+'">'+x+'</button>').join('')
+ $('home').hidden=tab!==0;$('week').hidden=tab===2;$('review').hidden=tab!==2
+ $('teacher').disabled=role()===1
+ document.querySelector('h1').textContent=['Điều hành tuần','Lịch của GV 01','Học phần HP01'][role()]
+ document.querySelector('.stats').innerHTML=[[mine.length,'Buổi học'],[new Set(mine.map(x=>x.group)).size,'Lớp'],role()?[new Set(mine.map(x=>x.day)).size,'Ngày học']:[n,'Chờ duyệt']].map(([v,k])=>'<div><b>'+v+'</b>'+k+'</div>').join('')
+ $('alert').hidden=!!role()||!n||tab===2
+ $('alert').innerHTML='<div class="flex between"><b>'+n+' thay đổi chưa áp dụng</b><button data-tab="2">Xem chênh lệch →</button></div>'
+ $('review').innerHTML=tab!==2?'':'<h2>Duyệt thay đổi</h2><p class="secondary">Kiểm tra lại giảng viên, phòng và lớp trước khi áp dụng.</p>'+(n?list().map(x=>'<article class="box"><h3>'+x.title+' · '+x.teacher+'</h3><p>'+x.group+'</p><div class="diff"><div>Cũ　'+fmt(data[x.id])+'</div><div>Mới　'+fmt(x)+'</div></div><div class="warn">'+conflict(x)+'</div><div class="flex actions"><button data-del="'+x.id+'">Bỏ nháp</button><button data-edit="'+x.id+'">Sửa</button><button class="primary" data-apply="'+x.id+'" '+(conflict(x)?'disabled':'')+'>Duyệt thử</button></div></article>').join(''):'<p class="empty">Chưa có thay đổi chờ duyệt.</p><button data-tab="1">Mở lịch tuần</button>')
+ const matches=mine.filter(x=>(!$('teacher').value||x.teacher===$('teacher').value)&&(!$('shift').value||x.slot===$('shift').value)&&clean([x.title,x.group,x.room,x.code,x.teacher].join(' ')).includes(clean($('q').value.trim())))
+ document.querySelector('.days').innerHTML=days.map((d,i)=>'<button aria-label="'+date(i)+'" aria-pressed="'+(chosen===i)+'" data-day="'+i+'" class="'+(chosen===i?'picked':'')+'">'+(i<6?'T'+(i+2):'CN')+'<b>'+(15+i)+'</b><span class="dots">'+'<i></i>'.repeat(Math.min(4,matches.filter(x=>x.day===i).length))+'</span></button>').join('')
+ const rows=matches.filter(x=>chosen<0||x.day===chosen).sort((a,b)=>a.day-b.day||Number(a.slot==='Chiều')-Number(b.slot==='Chiều'))
+ $('heading').textContent=(chosen<0?'Cả tuần':date(chosen))+' · '+rows.length+' buổi'
+ $('rows').innerHTML=rows.map(x=>'<div class="row"><div class="time">'+(x.slot==='Sáng'?'08:00':'13:30')+'<br><small>'+(x.day+15)+'/03</small></div><div class="details"><div class="code">'+x.code+'　·　'+x.group+'</div><h3>'+x.title+'</h3><p>'+x.teacher+'　·　'+x.room+'</p></div>'+(!role()?'<button class="link" data-edit="'+x.id+'">'+(drafts[x.id]?'Sửa bản nháp':'Đổi lịch →')+'</button>':'')+'</div>').join('')||'<p class="empty">Không có buổi học phù hợp. Chọn cả tuần hoặc xóa bộ lọc.</p>'
+}
+function reset(){chosen=-1;$('teacher').value=role()===1?'GV 01':'';$('shift').value=$('q').value='';render()}
+$('day').innerHTML=days.map((x,i)=>'<option value="'+i+'">'+date(i)+'</option>').join('')
+$('role').onchange=()=>{tab=0;$('status').textContent='';reset()}
+$('clear').onclick=reset;$('all').onclick=()=>{chosen=-1;render()}
+for(const key of ['teacher','shift','q'])$(key).oninput=()=>{chosen=-1;render()}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return
+ const a=b.dataset
+ if(a.tab!==undefined){tab=+a.tab;chosen=tab===0?0:-1;$('status').textContent='';render();scrollTo(0,0)}
+ if(a.day!==undefined){chosen=+a.day;render()}
+ if(role())return
+ if(a.edit!==undefined){
+ active=+a.edit;const x=drafts[active]||data[active]
+ $('dtitle').textContent=x.title;$('original').textContent='Hiện tại · '+fmt(data[active])
+ for(const k of ['day','slot','room'])$(k).value=x[k]
+ $('error').textContent='';$('edit').showModal()
+ }
+ if(a.del!==undefined){delete drafts[a.del];render()}
+ if(a.apply!==undefined){const x=drafts[a.apply];if(x&&!conflict(x)){data[x.id]=x;delete drafts[x.id];$('status').textContent='Đã duyệt thử '+x.code+' · '+fmt(x);render();scrollTo(0,0)}}
+})
+$('cancel').onclick=()=>$('edit').close()
+$('form').onsubmit=e=>{
+ e.preventDefault()
+ const x={...data[active],day:+$('day').value,slot:$('slot').value,room:$('room').value}
+ const err=conflict(x)||(fmt(x)===fmt(data[active])?'Hãy chọn một thay đổi.':'')
+ if(err){$('error').textContent=err;return}
+ drafts[active]=x;$('edit').close();tab=2;render();scrollTo(0,0)
+}
+render()
+</script></html>

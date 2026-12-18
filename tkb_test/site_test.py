@@ -60,7 +60,7 @@ with st.sidebar:
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
     pages=["Lịch giảng"]
     if admin:
-        pages=["Email & nhắc việc",*pages,"Nhật ký & khôi phục"]
+        pages=["Email & nhắc việc",*pages,"Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
     page=st.radio("Điều hướng",pages)
     st.divider()
     st.caption(ss.role+" · Dữ liệu chỉ tồn tại trong phiên này.")
@@ -82,6 +82,30 @@ if page=="Lịch giảng":
         st.warning(msg)
     st.stop()
 if not admin:
+    st.stop()
+if page=="Xem mẫu GĐ2":
+    st.caption("Mẫu tương tác độc lập · Thay đổi sẽ mất khi tải lại.")
+    st.iframe((Path(__file__).resolve().parents[1]/"preview.html").read_text(encoding="utf-8"),
+                    height=1000)
+    st.stop()
+if page=="Kiểm tra giao ca":
+    st.title(page)
+    st.write("Thử thêm một buổi vào ngày đã có lịch Chiều. Chỉ kiểm tra phòng và giảng viên của buổi đã chọn.")
+    choices=[r for r in rows if r.shift=="Chiều"]
+    r=st.selectbox("Buổi đã xếp",choices,format_func=lambda x:
+        f"{x.session_date:%d/%m} · {x.schedule_id} · Tổ {x.group_label} · {x.lecturer} · {x.room}")
+    start=st.slider("Giờ bắt đầu buổi mới (phút sau 16:00)",0,60,30)
+    teacher=st.checkbox("Cùng giảng viên",True)
+    room=st.checkbox("Cùng phòng",True)
+    minutes=max(0,50-start)
+    st.write(f"Ca Chiều kết thúc 16:50 · Buổi mới bắt đầu {16+start//60}:{start%60:02d} · Giao {minutes} phút")
+    if minutes and (teacher or room):
+        st.error("Trùng " + " và ".join(x for x,on in [("giảng viên",teacher),("phòng",room)] if on)
+                 + ". Thử bắt đầu từ 16:50.")
+        if minutes<30:
+            st.warning("Ngưỡng cũ 30 phút bỏ sót trường hợp này.")
+    else:
+        st.success("Không trùng phòng hoặc giảng viên với buổi đã chọn.")
     st.stop()
 if "sim" not in ss:
     ss.sim=mail.init()
