@@ -20,12 +20,12 @@ def apply_history(rows,history):
 
 
 def describe(r):
-    return f"{r.session_date:%d/%m/%Y} · {r.shift} · {r.room or 'Chưa có phòng'}"
+    return f"{r.session_date:%d/%m/%Y} · {r.shift} · {r.room or 'Chưa có phòng'} · {r.lecturer}"
 
 
 def problems(rows,old,new):
     errors=[]
-    if old not in rows or new!=old._replace(session_date=new.session_date,shift=new.shift):
+    if old not in rows or not new.lecturer or new not in (old._replace(session_date=new.session_date,shift=new.shift),old._replace(lecturer=new.lecturer)):
         return ["Buổi gốc đã thay đổi. Hãy chọn lại."]
     if not new.session_date or not FIRST<=new.session_date<=LAST or new.shift not in SHIFTS:
         return ["Chọn ngày và ca trong kỳ thử nghiệm."]
@@ -52,11 +52,12 @@ def problems(rows,old,new):
     return errors
 
 
-def edit(rows):
+def edit(rows,review_only=False):
     ss=st.session_state
     history=ss.changes
-    st.title("Điều chỉnh lịch")
-    st.caption("Chỉ đổi ngày và ca trong phiên TEST. Đăng xuất hoặc tải lại trang sẽ mất các thay đổi.")
+    if not review_only:
+        st.title("Điều chỉnh lịch")
+        st.caption("Chỉ đổi ngày và ca trong phiên TEST. Đăng xuất hoặc tải lại trang sẽ mất các thay đổi.")
     if "edit_notice" in ss:
         st.success(ss.pop("edit_notice"))
     draft=ss.get("calendar_draft")
@@ -71,6 +72,8 @@ def edit(rows):
             st.error(message)
         if not errors:
             st.info("Chưa thấy trùng giảng viên, phòng hoặc tổ theo mã TEST. Chưa kiểm tra lịch bận, thứ tự bài, hạn và thời gian di chuyển.")
+        if old.lecturer!=new.lecturer:
+            st.caption("Cần xác nhận chuyên môn trước khi phân công thật.")
         if st.button("Duyệt thử",type="primary",disabled=bool(errors)) and not problems(rows,old,new):
             history.append(draft)
             del ss.calendar_draft
@@ -78,7 +81,8 @@ def edit(rows):
             ss.focus_day=new.session_date
             st.rerun()
         if st.button("Bỏ nháp"):
-            ss.reset_edit=old
+            if old.lecturer==new.lecturer:
+                ss.reset_edit=old
             del ss.calendar_draft
             st.rerun()
     else:
@@ -116,3 +120,70 @@ def edit(rows):
             ss.focus_day=before.session_date
             ss.edit_notice="Đã hoàn tác · "+describe(before)
             st.rerun()
+
+
+def workload(rows, roster):
+    result=[]
+    for teacher in roster:
+        part=[r for r in rows if r.lecturer==teacher]
+        record={"Giảng viên":teacher,"Tổng giờ":sum(r.hours for r in part),
+                "Mã lịch":len({r.schedule_id for r in part}),"Dòng theo tổ":len(part)}
+        for kind in ("LT","TH","Seminar"):
+            record[kind]=sum(r.hours for r in part if r.kind==kind)
+        result.append(record)
+    return sorted(result,key=lambda x:-x["Tổng giờ"])
+
+
+def assign(rows,roster):
+    import csv
+    from io import StringIO
+    ss=st.session_state
+    st.title("Phân công giảng dạy")
+    st.caption("Giờ theo tổ trong kỳ TEST · Chưa quy đổi định mức. Thay đổi chỉ lưu trong phiên.")
+    if "edit_notice" in ss:
+        st.success(ss.pop("edit_notice"))
+    stats=workload(rows,roster)
+    a,b,c=st.columns(3)
+    a.metric("Giảng viên",len(roster))
+    b.metric("Mã lịch",len({r.schedule_id for r in rows}))
+    c.metric("Giờ theo tổ",f"{sum(r.hours for r in rows):,.0f}")
+    with st.expander("Bảng giờ giảng và tải CSV"):
+        st.dataframe(stats,hide_index=True,width="stretch")
+        buf=StringIO()
+        writer=csv.DictWriter(buf,fieldnames=list(stats[0]))
+        writer.writeheader()
+        writer.writerows(stats)
+        st.download_button("Tải bảng giờ giảng",buf.getvalue().encode("utf-8-sig"),
+                           "gio_giang_TEST.csv","text/csv")
+    if ss.get("calendar_draft"):
+        edit(rows,review_only=True)
+        return
+    teacher=st.selectbox("Giảng viên đang dạy",roster)
+    part=[r for r in rows if r.lecturer==teacher]
+    st.caption(f"{len(part)} dòng theo tổ · {sum(r.hours for r in part):g} giờ")
+    if part:
+        catalog={r.schedule_id:f"{r.schedule_id} · {r.subject} · {r.cohort}" for r in part}
+        code=st.selectbox("Học phần và lớp",sorted(catalog),format_func=catalog.get,key="course_"+teacher)
+        group=[r for r in part if r.schedule_id==code]
+        i=st.selectbox("Buổi cần phân công",range(len(group)),key=f"assign_{teacher}_{code}_{len(ss.changes)}",
+            format_func=lambda j:f"{describe(group[j])} · Bài {group[j].stt} · Tổ {group[j].group_label}")
+        old=group[i]
+        st.write(f"{old.kind} · {old.hours:g} giờ · {old.room}")
+        totals={x["Giảng viên"]:x["Tổng giờ"] for x in stats}
+        others=[k for k in roster if k!=teacher]
+        others.sort(key=lambda k:(bool(problems(rows,old,old._replace(lecturer=k))),totals[k],k))
+        target=st.selectbox("Giảng viên nhận buổi",others,
+            format_func=lambda k:f"{k} · {totals[k]:g} giờ",key=f"target_{teacher}_{code}_{i}_{len(ss.changes)}")
+        new=old._replace(lecturer=target)
+        st.write(f"{teacher} từ {totals[teacher]:g} còn {totals[teacher]-old.hours:g} giờ · "
+                 f"{target} từ {totals[target]:g} lên {totals[target]+old.hours:g} giờ")
+        for msg in problems(rows,old,new):
+            st.error(msg)
+        st.caption("Chưa xác nhận chuyên môn, lịch bận ngoài hệ thống hoặc thời gian di chuyển.")
+        if st.button("Xem trước phân công",type="primary"):
+            ss.calendar_draft=(old,new)
+            st.rerun()
+    else:
+        st.info("Giảng viên này chưa được phân công buổi nào.")
+    if ss.changes:
+        edit(rows,review_only=True)

@@ -153,3 +153,32 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(len(revised),540)
         self.press("Hoàn tác lần gần nhất")
         self.assertEqual(a.session_state["changes"],[])
+
+    def test_assign(self):
+        from synthetic import schedule
+        from changes import workload,problems,apply_history
+        rows=schedule()[0]
+        roster=sorted({r.lecturer for r in rows})
+        stats=workload(rows,roster)
+        self.assertEqual(len(stats),19)
+        self.assertEqual(sum(s["Tổng giờ"] for s in stats),1344)
+        self.assertTrue(all(s["Tổng giờ"]==s["TH"]+s["LT"]+s["Seminar"] for s in stats))
+        old=rows[0]
+        other=rows[1]._replace(shift=old.shift,lecturer="GV 02",room="P99",cohort="X")
+        self.assertTrue(problems([old,other],old,old._replace(lecturer="GV 02")))
+        self.login(self.admin)
+        self.press("Phân công giảng dạy")
+        self.press("Xem trước phân công")
+        a=self.app
+        old,new=a.session_state["calendar_draft"]
+        self.assertNotEqual(old.lecturer,new.lecturer)
+        self.press("Duyệt thử")
+        edited=apply_history(rows,a.session_state["changes"])
+        self.assertTrue(new in edited and old not in edited)
+        self.assertEqual(sum(r.hours for r in edited),1344)
+        self.press("Hoàn tác lần gần nhất")
+        self.assertEqual(a.session_state["changes"],[])
+        self.press("Đăng xuất")
+        self.login(self.viewer,"Chỉ xem lịch")
+        self.assertNotIn("Phân công giảng dạy",a.sidebar.radio[0].options)
+        self.assertFalse(any(b.label=="Phân công giảng dạy" for b in a.button))
