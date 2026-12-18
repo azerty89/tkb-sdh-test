@@ -50,7 +50,7 @@ def timetable():
 
 
 rows,notes,conflicts=timetable()
-rows.sort(key=lambda r:(r.session_date,r.shift!="Sáng",r.schedule_id))
+
 admin=ss.role=="Giáo vụ"
 with st.sidebar:
     ui.brand()
@@ -66,6 +66,7 @@ with st.sidebar:
         st.rerun()
 if page=="Lịch giảng":
     st.title(page)
+    st.caption("32 mã lịch · 14 tên học phần · 447 bài · 1.344 giờ theo tổ · Ngày đã dịch 26 tuần, mã lớp, phòng và giảng viên giả.")
     a,b,c=st.columns(3)
     a.metric("Mã lịch",len({r.schedule_id for r in rows}))
     b.metric("Dòng lịch theo tổ",len(rows))

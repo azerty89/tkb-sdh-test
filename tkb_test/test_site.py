@@ -72,7 +72,7 @@ class SiteTests(unittest.TestCase):
     def test_dashboard(self):
         self.login(self.admin)
         a=self.app
-        self.assertEqual(a.metric[0].value,"16")
+        self.assertEqual(a.metric[0].value,"7")
         a.sidebar.radio[0].set_value("Công việc").run()
         a.text_input[0].input("Soát đề cương")
         self.press("Tạo công việc")
@@ -84,4 +84,22 @@ class SiteTests(unittest.TestCase):
         for mode in ["Ngày","Tuần","Tháng","Danh sách"]:
             a.main.radio[0].set_value(mode).run()
             self.assertFalse(a.exception)
-        self.assertEqual(len(a.dataframe[0].value),540)
+        self.assertEqual(len(a.dataframe[0].value),32)
+        self.assertEqual(len(a.dataframe[1].value),540)
+
+    def test_full_calendar(self):
+        from synthetic import schedule,SHIFTS
+        rows,_,errors=schedule()
+        self.assertFalse(errors)
+        self.assertEqual(len({(r.schedule_id,r.stt) for r in rows}),447)
+        self.assertEqual(len({r.subject for r in rows}),14)
+        self.assertEqual(sum(r.hours for r in rows),1344)
+        self.assertEqual({r.shift for r in rows},set(SHIFTS))
+        self.login(self.viewer,"Chỉ xem lịch")
+        a=self.app
+        a.selectbox[1].select("TEST-32").run()
+        self.assertFalse(a.exception)
+        part=[r for r in rows if r.schedule_id=="TEST-32"]
+        self.assertEqual(a.date_input[0].value,part[0].session_date)
+        a.main.radio[0].set_value("Danh sách").run()
+        self.assertEqual(len(a.dataframe[1].value),len(part))

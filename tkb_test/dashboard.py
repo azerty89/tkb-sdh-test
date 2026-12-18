@@ -2,6 +2,7 @@ from calendar import Calendar
 from datetime import date, timedelta
 from html import escape
 import streamlit as st
+from synthetic import SHIFTS
 
 DAYS = ['T2','T3','T4','T5','T6','T7','CN']
 
@@ -19,12 +20,12 @@ def brand():
 
 def cards(items):
     return ''.join(f'<div class="slot s{(int(r.schedule_id[-2:])+int(r.schedule_id[-2:])//8)%4}"><b>{r.shift} · {r.schedule_id}</b>'
-                   f'Bài {r.stt} · Tổ {r.group_label}<small>{r.lecturer} · {r.room}</small></div>'
+                   f'{r.subject}<small>{r.cohort} · {r.kind} · Bài {r.stt} · Tổ {r.group_label}</small><small>{r.lecturer} · {r.room}</small></div>'
                    for r in items)
 
 
 def table(items):
-    st.dataframe([{"Ngày":r.session_date,"Ca":r.shift,"Mã lịch":r.schedule_id,"Bài":r.stt,
+    st.dataframe([{"Ngày":r.session_date,"Ca":r.shift,"Mã lịch":r.schedule_id,"Học phần":r.subject,"Lớp":r.cohort,"Bài":r.stt,"Loại":r.kind,"Giờ":r.hours,
                    "Tổ":r.group_label,"Giảng viên":r.lecturer,"Phòng":r.room}
                   for r in items],hide_index=True,width="stretch",height=310)
 
@@ -82,10 +83,27 @@ def calendar_view(rows,today):
     if not ss.focus_day:
         ss.focus_day=today
     mode=st.radio("Chế độ xem",["Ngày","Tuần","Tháng","Danh sách"],index=1,horizontal=True)
+    catalog={r.schedule_id:f"{r.schedule_id} · {r.subject} · {r.cohort}" for r in rows}
+    with st.expander("Danh mục 32 mã lịch"):
+        summary=[]
+        for key in sorted(catalog):
+            part=[r for r in rows if r.schedule_id==key]
+            summary.append({"Mã":key,"Học phần":part[0].subject,"Lớp":part[0].cohort,
+                            "Từ":part[0].session_date,"Đến":part[-1].session_date,
+                            "Bài":len({r.stt for r in part}),"Dòng":len(part),"Giờ theo tổ":sum(r.hours for r in part)})
+        st.dataframe(summary,hide_index=True,width="stretch")
+    def focus():
+        ss.jump=True
     a,b=st.columns(2)
-    teacher=a.selectbox("Giảng viên",["Tất cả"]+sorted({r.lecturer for r in rows}))
-    code=b.selectbox("Mã lịch",["Tất cả"]+sorted({r.schedule_id for r in rows}))
+    teacher=a.selectbox("Giảng viên",["Tất cả"]+sorted({r.lecturer for r in rows if r.lecturer}),on_change=focus)
+    code=b.selectbox("Mã lịch · Học phần · Lớp",["Tất cả"]+sorted(catalog),format_func=lambda k:catalog.get(k,k),on_change=focus)
     items=[r for r in rows if teacher in ("Tất cả",r.lecturer) and code in ("Tất cả",r.schedule_id)]
+    if ss.pop("jump",False):
+        ss.focus_day=items[0].session_date if items and (teacher!="Tất cả" or code!="Tất cả") else today
+    if not items:
+        st.info("Không có lịch phù hợp. Thử đặt một bộ lọc về Tất cả.")
+        return
+    st.caption(f"{len(items)} dòng · {items[0].session_date:%d/%m/%Y} – {items[-1].session_date:%d/%m/%Y}")
     if mode=="Danh sách":
         if items:
             table(items)
@@ -131,7 +149,7 @@ def calendar_view(rows,today):
             group=daily(items,day)
             css="activeDay" if day==d else ""
             html+=f'<div class="day {css}"><header>{label} · {day:%d/%m}</header>'
-            for shift in ("Sáng","Chiều"):
+            for shift in SHIFTS:
                 part=[r for r in group if r.shift==shift]
                 if part:
                     html+=cards(part[:1])
