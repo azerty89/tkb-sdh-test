@@ -157,3 +157,35 @@ def calendar_view(rows,today):
                         html+=f'<details><summary>+{len(part)-1} ca {shift.lower()}</summary>{cards(part[1:])}</details>'
             html+='</div>' if group else 'Trống</div>'
         st.html('<div class="week">'+html+'</div>')
+
+
+def full_term(rows):
+    import csv
+    from io import StringIO
+    st.subheader("Toàn bộ 32 lịch")
+    st.caption("08/03 – 18/11/2027 · Lịch TEST đã dịch ngày 26 tuần, dùng mã giả cho lớp, phòng và giảng viên.")
+    catalog={r.schedule_id:f"{r.schedule_id} · {r.subject} · {r.cohort}" for r in rows}
+    code=st.selectbox("Chọn mã lịch hoặc gõ tên học phần",["Tất cả"]+sorted(catalog),
+                      key="term_code_"+st.session_state.role,format_func=lambda k:catalog.get(k,"Tất cả 32 mã lịch"))
+    selected=[r for r in rows if code=="Tất cả" or r.schedule_id==code]
+    st.write(f"**{len(selected)} dòng theo tổ** · {len({(r.schedule_id,r.stt) for r in selected})} bài · {sum(r.hours for r in selected):g} giờ theo tổ")
+    buf=StringIO()
+    writer=csv.writer(buf)
+    writer.writerow(["Mã lịch","Học phần","Lớp","Ngày","Ca","Bài","Loại","Tổ","Giờ","Giảng viên","Phòng"])
+    for r in selected:
+        writer.writerow([r.schedule_id,r.subject,r.cohort,r.session_date,r.shift,r.stt,r.kind,r.group_label,r.hours,r.lecturer,r.room])
+    st.download_button("Tải lịch đang xem (CSV)",buf.getvalue().encode("utf-8-sig"),"lich_TEST.csv","text/csv")
+    expand=code!="Tất cả" or st.checkbox("Hiện tất cả các buổi trên một trang")
+    if not expand:
+        st.caption("Chạm vào từng mã để xem từ buổi đầu đến buổi cuối.")
+    for key in sorted({r.schedule_id for r in selected}):
+        part=[r for r in selected if r.schedule_id==key]
+        with st.expander(f"{catalog[key]} · {len(part)} dòng",expanded=expand):
+            html=""
+            for r in part:
+                begin,end=SHIFTS[r.shift]
+                html+=(f'<div class="slot s{int(key[-2:])%4}"><b>{DAYS[r.session_date.weekday()]} · {r.session_date:%d/%m/%Y} · {r.shift} '
+                       f'({begin//60:02}:{begin%60:02}–{end//60:02}:{end%60:02})</b>'
+                       f'Bài {r.stt} · {r.kind} · Tổ {r.group_label} · {r.hours:g} giờ'
+                       f'<small>{r.lecturer or "Chưa có GV"} · {r.room or "Chưa có phòng"}</small></div>')
+            st.html(html)

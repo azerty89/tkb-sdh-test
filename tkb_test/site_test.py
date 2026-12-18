@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mail_sim as mail
 from synthetic import schedule
 
-st.set_page_config(page_title="TEST · Giáo vụ SĐH · 32 lịch",page_icon="🧪",layout="wide")
+st.set_page_config(page_title="TEST · Giáo vụ SĐH · Cả kỳ",page_icon="🧪",layout="wide")
 import dashboard as ui
 ui.start()
 ss=st.session_state
@@ -60,6 +60,10 @@ with st.sidebar:
     if st.button("Đăng xuất"):
         ss.clear()
         st.rerun()
+if page in ("Tổng quan","Lịch giảng"):
+    if st.toggle("Toàn bộ 32 lịch · Xem cả kỳ",key="full_term_view"):
+        ui.full_term(rows)
+        st.stop()
 if page=="Lịch giảng":
     st.title(page)
     st.caption("32 mã lịch · 14 tên học phần · 447 bài · 1.344 giờ theo tổ · Ngày đã dịch 26 tuần, mã lớp, phòng và giảng viên giả.")

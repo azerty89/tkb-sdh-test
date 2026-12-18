@@ -109,3 +109,17 @@ class SiteTests(unittest.TestCase):
             self.login(self.viewer,"Chỉ xem lịch")
             self.assertEqual(len(self.app.dataframe[0].value),32)
             self.assertEqual(self.app.metric[1].value,"540")
+
+    def test_term(self):
+        for pw,role in [(self.admin,"Giáo vụ"),(self.viewer,"Chỉ xem lịch")]:
+            self.login(pw,role)
+            a=self.app
+            a.toggle[0].set_value(True).run()
+            self.assertEqual(len(a.expander),32,(role,a.expander[0].label,a.exception))
+            a.checkbox[0].check().run()
+            self.assertFalse(a.exception)
+            self.assertEqual(sum(e.proto.body.count('class="slot ') for e in a.get("html")),540)
+            a.selectbox[0].select("TEST-32").run()
+            self.assertEqual(len(a.expander),1)
+            self.assertIn("TEST-32",a.expander[0].label)
+            self.press("Đăng xuất")
