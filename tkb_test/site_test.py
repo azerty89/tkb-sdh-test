@@ -59,8 +59,10 @@ if admin:
     ss.setdefault("locks",set())
     ss.setdefault("batch_sizes",{})
     ss.setdefault("changes",[])
-    if ss.changes:
-        rows=changes.apply_history(rows,ss.changes)
+import shared_schedule
+history=shared_schedule.panel(rows,admin)
+if history:
+    rows=changes.apply_history(rows,history)
 with st.sidebar:
     ui.brand()
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
