@@ -1,0 +1,98 @@
+"""Shared TEST calendar for sessions served by this Streamlit instance."""
+import sqlite3
+from pathlib import Path
+from contextlib import closing
+from uuid import uuid4
+import streamlit as st
+import versions
+
+DB = Path.home() / ".tkb_sdh_test" / "schedule.sqlite3"
+
+
+class Conflict(Exception):
+    pass
+
+
+def transact(source, expected=None, body=None):
+    DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with closing(sqlite3.connect(DB, timeout=3)) as con, con:
+        con.execute("CREATE TABLE IF NOT EXISTS calendar (source TEXT PRIMARY KEY, rev TEXT, body TEXT)")
+        if body is not None:
+            con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT rev,body FROM calendar WHERE source=?", (source,)).fetchone()
+        rev, raw = row or ("", None)
+        if body is not None:
+            if expected != rev:
+                raise Conflict
+            rev, raw = uuid4().hex, body
+            con.execute("INSERT OR REPLACE INTO calendar VALUES (?,?,?)", (source, rev, raw))
+        return rev, raw
+
+
+def panel(base, admin):
+    ss = st.session_state
+    source = versions.stamp(base)
+    try:
+        rev, raw = transact(source)
+        if not admin or "shared_rev" not in ss:
+            if raw is not None:
+                state = versions.decode(raw, base)
+                if not admin:
+                    if st.button("Cập nhật lịch chung"):
+                        st.rerun()
+                    st.caption("Lịch TEST chung · " + rev[:8])
+                    return state["changes"]
+                ss.update(state)
+            ss.shared_rev = rev
+        if not admin:
+            st.button("Cập nhật lịch chung")
+            return []
+        current = versions.current(base, ss)
+        original = versions.encode(base, [], {}, set(), set(), {"courses": {}, "routes": {}})
+        stale = ss.shared_rev != rev
+        dirty = current != (raw or original)
+        draft = bool(ss.get("calendar_draft"))
+        with st.container(border=True):
+            st.markdown("**Đồng bộ lịch TEST · " + (rev[:8] or "Lịch gốc") + "**")
+            st.caption("Chỉ dữ liệu giả. Kho chung có thể mất khi máy chủ khởi động lại. Hãy giữ bản JSON.")
+            if stale:
+                st.warning("Lịch chung đã thay đổi. Hãy sao lưu trước khi nhận lịch mới.")
+            elif dirty:
+                st.info("Thay đổi chỉ ở máy này cho đến khi anh lưu lên lịch chung.")
+            else:
+                st.success("Đã khớp lịch chung.")
+            if draft:
+                st.caption("Xử lý bản nháp trước khi đồng bộ.")
+            check, publish = st.columns(2)
+            if check.button("Kiểm tra cập nhật"):
+                st.rerun()
+            if publish.button("Lưu lên lịch chung", disabled=stale or draft or not dirty, type="primary"):
+                if len(current.encode()) > versions.MAX:
+                    st.error("Bản lịch quá lớn. Hãy xuất Excel.")
+                    return ss.changes
+                versions.decode(current, base)
+                ss.shared_rev, _ = transact(source, ss.shared_rev, current)
+                st.rerun()
+            if stale:
+                st.download_button("Tải lịch máy này trước khi nhận", current.encode(),
+                                   "lich_may_TEST.json", "application/json", on_click="ignore")
+                agree = st.checkbox("Thay lịch và đặt lại phiên TEST, kể cả công việc tạm", key="replace_"+rev)
+                if st.button("Nhận lịch chung", disabled=draft or not agree, key="receive_"+rev):
+                    if raw is not None:
+                        versions.decode(raw, base)
+                    role = ss.role
+                    ss.clear()
+                    ss.role = role
+                    st.rerun()
+        return ss.changes
+    except Conflict:
+        st.warning("Thiết bị khác vừa lưu. Thay đổi của anh vẫn còn trong phiên.")
+    except (sqlite3.Error, OSError, ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError):
+        st.error("Không thể đồng bộ. Kiểm tra kho TEST hoặc bản sao JSON.")
+        if not admin:
+            if st.button("Đăng xuất"):
+                ss.clear()
+                st.rerun()
+            st.stop()
+        ss.setdefault("shared_rev", None)
+    return ss.changes
