@@ -67,6 +67,8 @@ with st.sidebar:
     pages=["Lịch giảng"]
     if admin:
         pages=["Tổng quan",*pages,"Phiên bản lịch","Danh mục & nhập Excel","Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
+    if admin and ss.pop("preview_latest",False):
+        ss.route="Phiên bản lịch"
     page=st.radio("Điều hướng",pages,key="route")
     st.divider()
     st.caption(ss.role)
@@ -81,6 +83,30 @@ if admin and ss.busy and page!="Xếp lại lịch":
         st.warning(f"Còn {affected} buổi trùng lịch bận. Vào Xếp lại lịch để xử lý trước khi dùng báo cáo.")
 if page in ("Tổng quan","Lịch giảng"):
     if admin:
+        if page=="Tổng quan" and "save_token" not in ss:
+            resume=st.components.v2.component("sdh_resume",html="<div></div>",js="""
+export default function({parentElement,data,setTriggerValue}) {
+ const root=parentElement.querySelector('div');
+ root.replaceChildren();
+ try {
+   const latest=JSON.parse(localStorage.getItem('sdh-test-v1-versions')||'[]')[0];
+   if(!latest || typeof latest.body!=='string' || latest.body===data.current ||
+      latest.body.length>data.limit) return;
+   const button=document.createElement('button');
+   button.type='button';
+   button.style.cssText='width:100%;padding:14px;background:#e8f5f3;color:#0d4653;border:1px solid #a6d2ca;border-radius:10px;font:600 15px/1.5 sans-serif;cursor:pointer';
+   button.textContent='Xem trước bản gần nhất trên máy này · '+String(latest.when||'').slice(0,32);
+   button.onclick=()=>setTriggerValue('pick',latest.body);
+   root.appendChild(button);
+ } catch { return; }
+}
+""")
+            result=resume(data={"current":ss.save_baseline,"limit":versions.MAX},
+                          key="latest_preview",on_pick_change=lambda:None)
+            if isinstance(result.pick,str) and result.pick:
+                ss.restore_input=result.pick
+                ss.preview_latest=True
+                st.rerun()
         def open_versions():
             ss.route="Phiên bản lịch"
         st.button("Phiên bản lịch",on_click=open_versions)
