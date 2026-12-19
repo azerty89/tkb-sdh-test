@@ -17,10 +17,10 @@ def normalize_url(url):
     if not re.fullmatch(r"[a-zA-Z0-9.-]+(?::[0-9]+)?/postgres(?:\?sslmode=require)?", endpoint):
         raise ValueError("invalid URI")
     host = endpoint.split("/")[0].split(":")[0]
-    if not ((user=="postgres.pnrdusrzufhjqptirxne" and host.endswith(".pooler.supabase.com"))
-            or (user=="postgres" and host=="db.pnrdusrzufhjqptirxne.supabase.co")):
+    if not ((user in ("postgres.pnrdusrzufhjqptirxne", "tkb_test_app.pnrdusrzufhjqptirxne") and host.endswith(".pooler.supabase.com"))
+            or (user in ("postgres", "tkb_test_app") and host=="db.pnrdusrzufhjqptirxne.supabase.co")):
         raise ValueError("tenant or user not found")
-    if password.startswith("[") and password.endswith("]"):
+    if user.startswith("postgres") and password.startswith("[") and password.endswith("]"):
         password = password[1:-1]
     if not password or password.upper()=="YOUR-PASSWORD":
         raise ValueError("invalid URI")
@@ -29,7 +29,7 @@ def normalize_url(url):
 
 def transact(url, source, expected, body, conflict):
     with psycopg.connect(normalize_url(url), connect_timeout=6, sslmode="require",
-                         prepare_threshold=None) as db:
+                         application_name="tkb-sdh-test", prepare_threshold=None) as db:
         db.execute("SET LOCAL statement_timeout = '6s'")
         if body is None:
             return db.execute("SELECT rev,body FROM tkb_sdh_test.calendar WHERE source=%s",
