@@ -1,5 +1,6 @@
 """Shared TEST calendar for sessions served by this Streamlit instance."""
 import sqlite3
+import os
 from pathlib import Path
 from contextlib import closing
 from uuid import uuid4
@@ -13,7 +14,27 @@ class Conflict(Exception):
     pass
 
 
+def database_url():
+    key = "TEST_SUPABASE_DB_URL"
+    try:
+        value = st.secrets.get(key, os.getenv(key))
+    except FileNotFoundError:
+        value = os.getenv(key)
+    if value is not None and (not isinstance(value, str) or not value.startswith(("postgresql://", "postgres://"))):
+        raise ValueError("Invalid TEST configuration")
+    return value
+
+
 def transact(source, expected=None, body=None):
+    url = database_url()
+    if url is not None:
+        try:
+            import pg_schedule
+            return pg_schedule.transact(url, source, expected, body, Conflict)
+        except Conflict:
+            raise
+        except Exception:
+            raise OSError("TEST PostgreSQL unavailable") from None
     DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(DB, timeout=3)) as con, con:
         con.execute("CREATE TABLE IF NOT EXISTS calendar (source TEXT PRIMARY KEY, rev TEXT, body TEXT)")
@@ -33,7 +54,10 @@ def panel(base, admin):
     ss = st.session_state
     source = versions.stamp(base)
     try:
+        remote = database_url() is not None
         rev, raw = transact(source)
+        if admin:
+            st.caption("Kho TEST · PostgreSQL / Supabase" if remote else "Kho TEST · SQLite tạm thời")
         if not admin or "shared_rev" not in ss:
             if raw is not None:
                 state = versions.decode(raw, base)
@@ -54,7 +78,10 @@ def panel(base, admin):
         draft = bool(ss.get("calendar_draft"))
         with st.container(border=True):
             st.markdown("**Đồng bộ lịch TEST · " + (rev[:8] or "Lịch gốc") + "**")
-            st.caption("Chỉ dữ liệu giả. Kho chung có thể mất khi máy chủ khởi động lại. Hãy giữ bản JSON.")
+            if remote:
+                st.caption("Chỉ dữ liệu giả. Nếu kho mới trống, mở Phiên bản lịch để nhập bản JSON rồi lưu lên lịch chung.")
+            else:
+                st.caption("Chỉ dữ liệu giả. Kho chung có thể mất khi máy chủ khởi động lại. Hãy giữ bản JSON.")
             if stale:
                 st.warning("Lịch chung đã thay đổi. Hãy sao lưu trước khi nhận lịch mới.")
             elif dirty:
