@@ -65,6 +65,21 @@ if "role" not in ss:
     status = check_test_storage()
     if status is not None:
         st.caption(status)
+        # Process start time survives Streamlit reruns and cache invalidation.
+        try:
+            from datetime import timezone
+            try:
+                import psutil
+                started = psutil.Process().create_time()
+            except ImportError:
+                ticks = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
+                boot = next(line.split()[1] for line in Path("/proc/stat").read_text().splitlines()
+                            if line.startswith("btime "))
+                started = int(boot) + int(ticks) / os.sysconf("SC_CLK_TCK")
+            vn = datetime.fromtimestamp(started, timezone(timedelta(hours=7)))
+            st.caption(vn.strftime("Máy chủ TEST khởi động lúc %H:%M:%S · %d/%m/%Y (VN)"))
+        except (OSError, ValueError, StopIteration, IndexError, RuntimeError, AttributeError):
+            pass
     st.stop()
 
 
