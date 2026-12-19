@@ -125,11 +125,18 @@ def edit(rows,review_only=False):
         for before,after in reversed(history):
             st.write(f"{before.schedule_id} · Bài {before.stt} · Tổ {before.group_label} · {describe(before)} → {describe(after)}")
         before,after=history[-1]
-        blocked=checked(rows,after,before)
+        count=ss.batch_sizes.get(len(history),1)
+        if count>1:
+            from batch import validate
+            blocked=validate(rows,[(b,a) for a,b in history[-count:]],ss.busy,ss.locks)
+            st.caption(f"Hoàn tác sẽ khôi phục cả nhóm {count} buổi.")
+        else:
+            blocked=checked(rows,after,before)
         if blocked:
             st.caption("Chưa thể hoàn tác · "+blocked[0])
         if st.button("Hoàn tác lần gần nhất",disabled=bool(draft or blocked)):
-            before,_=history.pop()
+            ss.batch_sizes.pop(len(history),None)
+            del history[-count:]
             ss.focus_day=before.session_date
             ss.edit_notice="Đã hoàn tác · "+describe(before)
             st.rerun()

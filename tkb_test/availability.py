@@ -48,7 +48,7 @@ def show(rows,roster):
     ss=st.session_state
     blocks,locks=ss.busy,ss.locks
     st.title("Xếp lại lịch")
-    st.caption("TEST · Tìm ca thay thế từng buổi, giữ nguyên giảng viên và phòng. Khóa và lịch bận chỉ lưu trong phiên.")
+    st.caption("TEST · Tìm ca thay thế từng buổi hoặc theo nhóm, giữ nguyên giảng viên và phòng. Khóa và lịch bận chỉ lưu trong phiên.")
     if "edit_notice" in ss:
         st.success(ss.pop("edit_notice"))
     impacted=[r for r in rows if busy_at(r,blocks)]
@@ -83,6 +83,12 @@ def show(rows,roster):
             st.write(("🔒 " if identity(r) in locks else "• ")+label(r))
     if ss.get("calendar_draft"):
         edit(rows,review_only=True)
+        return
+    if impacted and st.toggle("Xếp lại hàng loạt"):
+        import batch
+        batch.show(rows,impacted)
+        if ss.changes:
+            edit(rows,review_only=True)
         return
     st.subheader("Chọn buổi cần xếp lại")
     if impacted and st.checkbox("Chỉ xem buổi bị ảnh hưởng",True):

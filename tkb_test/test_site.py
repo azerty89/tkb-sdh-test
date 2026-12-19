@@ -255,3 +255,27 @@ class SiteTests(unittest.TestCase):
         self.assertTrue(next(b for b in a.button if b.label=="Duyệt thử").disabled)
         self.assertFalse(a.session_state["changes"])
         self.press("Bỏ nháp")
+
+    def test_batch(self):
+        from datetime import date
+        from synthetic import schedule
+        from changes import apply_history
+        self.login(self.admin)
+        self.press("Xếp lại lịch")
+        a=self.app
+        a.date_input[0].set_value(date(2027,3,8)).run()
+        self.press("Thêm lịch bận")
+        a.toggle[0].set_value(True).run()
+        self.press("So sánh 3 phương án")
+        self.assertFalse(a.session_state["changes"])
+        self.press("Duyệt nhóm 3 buổi")
+        self.assertEqual(len(a.session_state["changes"]),3)
+        revised=apply_history(schedule()[0],a.session_state["changes"])
+        self.assertEqual(len(revised),540)
+        self.assertEqual(sum(r.hours for r in revised),1344)
+        self.assertEqual(a.metric[1].value,"0")
+        self.assertTrue(next(b for b in a.button if b.label=="Hoàn tác lần gần nhất").disabled)
+        self.press("Xóa · GV 01 · 08/03/2027 · Cả ngày")
+        self.press("Hoàn tác lần gần nhất")
+        self.assertFalse(a.session_state["changes"])
+        self.assertFalse(a.session_state["batch_sizes"])

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mail_sim as mail
 from synthetic import schedule
 
-st.set_page_config(page_title="TEST · Giáo vụ SĐH · Xếp lại lịch",page_icon="🧪",layout="wide")
+st.set_page_config(page_title="TEST · Giáo vụ SĐH · Xếp hàng loạt",page_icon="🧪",layout="wide")
 import dashboard as ui
 import changes
 ui.start()
@@ -54,6 +54,7 @@ if admin:
     import availability
     ss.setdefault("busy",set())
     ss.setdefault("locks",set())
+    ss.setdefault("batch_sizes",{})
     ss.setdefault("changes",[])
     if ss.changes:
         rows=changes.apply_history(rows,ss.changes)
