@@ -279,3 +279,20 @@ class SiteTests(unittest.TestCase):
         self.press("Hoàn tác lần gần nhất")
         self.assertFalse(a.session_state["changes"])
         self.assertFalse(a.session_state["batch_sizes"])
+
+    def test_rule_entry(self):
+        from datetime import date
+        self.login(self.admin)
+        self.press("Quy tắc xếp lịch")
+        a=self.app
+        a.selectbox[1].select("Chặn duyệt")
+        a.selectbox[2].select("Cảnh báo")
+        a.date_input[0].set_value(date(2027,3,10))
+        self.press("Lưu quy tắc học phần")
+        self.assertEqual(a.session_state["policy"]["courses"]["TEST-01"],("Chặn duyệt","Cảnh báo",date(2027,3,10)))
+        a.number_input[0].set_value(45)
+        self.press("Lưu tuyến")
+        self.assertEqual(a.session_state["policy"]["routes"][("P01","P02")],(45,"Cảnh báo"))
+        self.press("Đăng xuất")
+        self.login(self.viewer,"Chỉ xem lịch")
+        self.assertNotIn("Quy tắc xếp lịch",a.sidebar.radio[0].options)

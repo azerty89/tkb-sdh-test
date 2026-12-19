@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mail_sim as mail
 from synthetic import schedule
 
-st.set_page_config(page_title="TEST · Giáo vụ SĐH · Xếp hàng loạt",page_icon="🧪",layout="wide")
+st.set_page_config(page_title="TEST · Giáo vụ SĐH · Quy tắc",page_icon="🧪",layout="wide")
 import dashboard as ui
 import changes
 ui.start()
@@ -52,6 +52,7 @@ admin=ss.role=="Giáo vụ"
 if admin:
     roster=sorted({r.lecturer for r in rows if r.lecturer})
     import availability
+    ss.setdefault("policy",{"courses":{},"routes":{}})
     ss.setdefault("busy",set())
     ss.setdefault("locks",set())
     ss.setdefault("batch_sizes",{})
@@ -63,7 +64,7 @@ with st.sidebar:
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
     pages=["Lịch giảng"]
     if admin:
-        pages=["Tổng quan",*pages,"Xếp lại lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
+        pages=["Tổng quan",*pages,"Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
     page=st.radio("Điều hướng",pages,key="route")
     st.divider()
     st.caption(ss.role+" · Dữ liệu chỉ tồn tại trong phiên này.")
@@ -79,6 +80,9 @@ if page in ("Tổng quan","Lịch giảng"):
         def open_planner():
             ss.route="Xếp lại lịch"
         st.button("Xếp lại lịch",on_click=open_planner)
+        def open_rules():
+            ss.route="Quy tắc xếp lịch"
+        st.button("Quy tắc xếp lịch",on_click=open_rules)
         def open_editor():
             ss.route="Điều chỉnh lịch"
         st.button("Xem bản nháp" if "calendar_draft" in ss else "Đổi ngày hoặc ca",on_click=open_editor)
@@ -105,6 +109,10 @@ if page=="Lịch giảng":
         st.warning(msg)
     st.stop()
 if not admin:
+    st.stop()
+if page=="Quy tắc xếp lịch":
+    import rules
+    rules.show(rows)
     st.stop()
 if page=="Xếp lại lịch":
     availability.show(rows,roster)

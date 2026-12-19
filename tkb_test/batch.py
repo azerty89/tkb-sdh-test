@@ -11,7 +11,7 @@ def metrics(plan):
     return sum(map(abs,days)),sum(old.shift!=new.shift for old,new in plan),sum(max(0,d) for d in days)
 
 
-def validate(rows,plan,blocks,locks):
+def validate(rows,plan,blocks,locks,policy=None):
     keys={identity(old) for old,_ in plan}
     if not plan or len(keys)!=len(plan) or any(old not in rows for old,_ in plan):
         return ["Lịch gốc đã thay đổi. Hãy tính lại."]
@@ -19,14 +19,14 @@ def validate(rows,plan,blocks,locks):
     for old,new in plan:
         if new!=old._replace(session_date=new.session_date,shift=new.shift):
             return ["Phương án thay đổi dữ liệu ngoài ngày và ca."]
-        errors=problems(fixed+[old],old,new,blocks,locks)
+        errors=problems(fixed+[old],old,new,blocks,locks,policy)
         if errors:
             return errors
         fixed.append(new)
     return []
 
 
-def search(domains,profile,limit=30000):
+def search(domains,profile,limit=30000,policy=None):
     order=sorted(domains,key=lambda r:len(domains[r]))
     if not order or any(not domains[r] for r in order):
         return (),False
@@ -56,8 +56,8 @@ def search(domains,profile,limit=30000):
             total=add(cost,price)
             if best is not None and add(total,tail[i+1])>=best:
                 break
-            same_day=[v for _,v in trial if v.session_date==new.session_date]
-            if same_day and problems(same_day+[old],old,new):
+            same_day=[v for _,v in trial if v.session_date==new.session_date or (policy and v.schedule_id==new.schedule_id)]
+            if same_day and problems(same_day+[old],old,new,policy=policy):
                 continue
             trial.append((old,new))
             visit(i+1,total)
@@ -66,19 +66,19 @@ def search(domains,profile,limit=30000):
     return winner,visits>=limit
 
 
-def proposals(rows,selected,blocks,locks,radius,same,weekend):
+def proposals(rows,selected,blocks,locks,radius,same,weekend,policy=None):
     keys={identity(r) for r in selected}
     fixed=[r for r in rows if identity(r) not in keys]
-    domains={r:options(fixed+[r],r,blocks,locks,radius,same,weekend) for r in selected}
+    domains={r:options(fixed+[r],r,blocks,locks,radius,same,weekend,policy) for r in selected}
     missing=[label(r) for r in selected if not domains[r]]
     if missing:
         return {},missing,False
     plans={}
     partial=False
     for i,name in enumerate(PROFILES):
-        plan,limited=search(domains,i)
+        plan,limited=search(domains,i,policy=policy)
         partial|=limited
-        if plan and not validate(rows,plan,blocks,locks):
+        if plan and not validate(rows,plan,blocks,locks,policy):
             plans[name]=plan
     return plans,[],partial
 
@@ -98,13 +98,13 @@ def show(rows,impacted):
     radius=st.select_slider("Khoảng tìm mỗi phía (ngày)",options=[3,7,14,30],value=14)
     same=st.checkbox("Chỉ dùng ca gốc")
     weekend=st.checkbox("Cho phép cuối tuần")
-    st.caption("Giữ giảng viên, phòng và các buổi ngoài nhóm. Chưa xét thứ tự bài, hạn học phần hoặc di chuyển.")
-    marker=(tuple(rows),frozenset(ss.busy),frozenset(ss.locks),tuple(selected),radius,same,weekend)
+    st.caption("Giữ giảng viên, phòng và các buổi ngoài nhóm. Áp dụng quy tắc chặn duyệt đã lưu.")
+    marker=(tuple(rows),frozenset(ss.busy),frozenset(ss.locks),tuple(selected),radius,same,weekend,repr(ss.policy))
     if ss.get("batch_marker")!=marker:
         ss.pop("batch_result",None)
     if st.button("So sánh 3 phương án",type="primary",disabled=not selected):
         with st.spinner("Đang kiểm tra các ca thay thế…"):
-            ss.batch_result=proposals(rows,[by_id[k] for k in selected],ss.busy,ss.locks,radius,same,weekend)
+            ss.batch_result=proposals(rows,[by_id[k] for k in selected],ss.busy,ss.locks,radius,same,weekend,ss.policy)
             ss.batch_marker=marker
     if not ss.get("batch_result"):
         return
@@ -128,12 +128,14 @@ def show(rows,impacted):
         st.info(f"{len(plans)} tiêu chí cho {len(set(plans.values()))} lịch khác nhau.")
     choice=st.radio("Chọn phương án",list(plans))
     plan=plans[choice]
+    from rules import preview
+    preview(rows,plan,ss.policy)
     for old,new in plan:
         st.write(f"**{old.schedule_id} · Bài {old.stt} · Tổ {old.group_label}**")
         st.write(f"{old.session_date:%d/%m} · {old.shift} → {describe(new)}")
     st.caption(f"Sau khi duyệt còn {len(impacted)-len(plan)} buổi trùng lịch bận. Chỉ áp dụng trong phiên TEST.")
     if st.button(f"Duyệt nhóm {len(plan)} buổi",type="primary"):
-        errors=validate(rows,plan,ss.busy,ss.locks)
+        errors=validate(rows,plan,ss.busy,ss.locks,ss.policy)
         if errors or ss.get("calendar_draft"):
             st.error("Dữ liệu đã thay đổi. Kiểm tra lại trước khi duyệt.")
             return

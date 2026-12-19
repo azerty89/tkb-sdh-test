@@ -24,10 +24,10 @@ def describe(r):
 
 
 def checked(rows,old,new):
-    return problems(rows,old,new,st.session_state.busy,st.session_state.locks)
+    return problems(rows,old,new,st.session_state.busy,st.session_state.locks,st.session_state.policy)
 
 
-def problems(rows,old,new,blocks=(),locks=()):
+def problems(rows,old,new,blocks=(),locks=(),policy=None):
     from availability import busy_at
     if identity(old) in locks:
         return ["Buổi đã khóa. Mở khóa tại Xếp lại lịch trước khi thay đổi."]
@@ -58,6 +58,9 @@ def problems(rows,old,new,blocks=(),locks=()):
             reasons.append(new.cohort+" (cùng tổ hoặc học chung)")
         if reasons:
             errors.append(f"Trùng {', '.join(reasons)} với {other.schedule_id}, bài {other.stt}, tổ {other.group_label}, ca {other.shift} · giao {minutes} phút.")
+    if policy:
+        from rules import check
+        errors.extend(check(new,(r for r in rows if identity(r)!=identity(old)),policy)[0])
     return errors
 
 
@@ -80,7 +83,8 @@ def edit(rows,review_only=False):
         for message in errors:
             st.error(message)
         if not errors:
-            st.info("Chưa thấy trùng giảng viên, phòng hoặc tổ theo mã TEST. Đã xét lịch bận trong TEST. Chưa kiểm tra thứ tự bài, hạn và thời gian di chuyển.")
+            from rules import preview
+            preview(rows,[draft],ss.policy)
         if old.lecturer!=new.lecturer:
             st.caption("Cần xác nhận chuyên môn trước khi phân công thật.")
         if st.button("Duyệt thử",type="primary",disabled=bool(errors)) and not checked(rows,old,new):
@@ -128,7 +132,7 @@ def edit(rows,review_only=False):
         count=ss.batch_sizes.get(len(history),1)
         if count>1:
             from batch import validate
-            blocked=validate(rows,[(b,a) for a,b in history[-count:]],ss.busy,ss.locks)
+            blocked=validate(rows,[(b,a) for a,b in history[-count:]],ss.busy,ss.locks,ss.policy)
             st.caption(f"Hoàn tác sẽ khôi phục cả nhóm {count} buổi.")
         else:
             blocked=checked(rows,after,before)
@@ -199,7 +203,7 @@ def assign(rows,roster):
                  f"{target} từ {totals[target]:g} lên {totals[target]+old.hours:g} giờ")
         for msg in checked(rows,old,new):
             st.error(msg)
-        st.caption("Chưa xác nhận chuyên môn, lịch bận ngoài hệ thống hoặc thời gian di chuyển.")
+        st.caption("Chưa xác nhận chuyên môn, lịch bận ngoài hệ thống hoặc tuyến chưa khai báo.")
         if st.button("Xem trước phân công",type="primary"):
             ss.calendar_draft=(old,new)
             st.rerun()

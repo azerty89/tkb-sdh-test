@@ -18,7 +18,7 @@ def busy_at(row,blocks):
     return False
 
 
-def options(rows,old,blocks,locks,radius=7,keep_shift=True,weekend=False):
+def options(rows,old,blocks,locks,radius=7,keep_shift=True,weekend=False,policy=None):
     from changes import FIRST,LAST,identity,problems
     if identity(old) in locks:
         return []
@@ -32,7 +32,7 @@ def options(rows,old,blocks,locks,radius=7,keep_shift=True,weekend=False):
             if (keep_shift and shift!=old.shift) or b-a<end-begin:
                 continue
             new=old._replace(session_date=day,shift=shift)
-            if not problems(rows,old,new,blocks,locks):
+            if not problems(rows,old,new,blocks,locks,policy):
                 rank=(abs(delta),shift!=old.shift,delta<0,abs(a-begin))
                 result.append((rank,new))
     return [r for _,r in sorted(result,key=lambda p:p[0])]
@@ -113,8 +113,8 @@ def show(rows,roster):
         radius=st.select_slider("Tìm trước và sau ngày gốc (ngày)",options=[3,7,14,30],value=14)
         same=st.checkbox("Giữ nguyên ca",True)
         weekend=st.checkbox("Cho phép thứ Bảy và Chủ nhật")
-        choices=options(rows,old,blocks,locks,radius,same,weekend)
-        st.caption("Ưu tiên ngày gần nhất, cùng ca, rồi ngày sau. Loại ca ngắn hơn ca gốc. Chưa kiểm tra thứ tự bài, hạn và di chuyển.")
+        choices=options(rows,old,blocks,locks,radius,same,weekend,ss.policy)
+        st.caption("Ưu tiên ngày gần nhất, cùng ca, rồi ngày sau. Loại ca ngắn hơn ca gốc. Áp dụng quy tắc chặn duyệt đã lưu.")
         if choices:
             st.success(f"Tìm thấy {len(choices)} phương án theo điều kiện TEST.")
             idx=st.selectbox("Ca thay thế",range(len(choices)),format_func=lambda i:describe(choices[i]))
