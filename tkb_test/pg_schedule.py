@@ -3,8 +3,32 @@ from uuid import uuid4
 import psycopg
 
 
+def normalize_url(url):
+    """Encode the password component once; keep the configured endpoint."""
+    from urllib.parse import quote, unquote
+    import re
+    scheme, sep, rest = url.strip().partition("://")
+    if not sep or scheme not in ("postgres", "postgresql"):
+        raise ValueError("invalid URI")
+    auth, at, endpoint = rest.rpartition("@")
+    user, colon, password = auth.partition(":")
+    if not at or not colon or not password or not user:
+        raise ValueError("invalid URI")
+    if not re.fullmatch(r"[a-zA-Z0-9.-]+(?::[0-9]+)?/postgres(?:\?sslmode=require)?", endpoint):
+        raise ValueError("invalid URI")
+    host = endpoint.split("/")[0].split(":")[0]
+    if not ((user=="postgres.pnrdusrzufhjqptirxne" and host.endswith(".pooler.supabase.com"))
+            or (user=="postgres" and host=="db.pnrdusrzufhjqptirxne.supabase.co")):
+        raise ValueError("tenant or user not found")
+    if password.startswith("[") and password.endswith("]"):
+        password = password[1:-1]
+    if not password or password.upper()=="YOUR-PASSWORD":
+        raise ValueError("invalid URI")
+    return scheme + sep + user + ":" + quote(unquote(password, errors="strict"), safe="") + "@" + endpoint
+
+
 def transact(url, source, expected, body, conflict):
-    with psycopg.connect(url, connect_timeout=6, sslmode="require",
+    with psycopg.connect(normalize_url(url), connect_timeout=6, sslmode="require",
                          prepare_threshold=None) as db:
         db.execute("SET LOCAL statement_timeout = '6s'")
         if body is None:
