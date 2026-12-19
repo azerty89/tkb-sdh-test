@@ -63,21 +63,21 @@ ENDPOINT = "https://pnrdusrzufhjqptirxne.supabase.co/functions/v1/tkb-calendar-v
 
 
 def server_key():
-    import tempfile
+    """Rebuild the server identity after cold starts. Never persist key material."""
+    import json
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    folder = Path.home() / ".tkb_sdh_test"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = folder / "signing-v1"
-    if not path.exists():
-        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
-            tmp.write(Ed25519PrivateKey.generate().private_bytes_raw())
-        try:
-            os.link(tmp.name, path)
-        except FileExistsError:
-            pass
-        finally:
-            os.unlink(tmp.name)
-    return Ed25519PrivateKey.from_private_bytes(path.read_bytes())
+    from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+    try:
+        admin = st.secrets.get("TEST_ADMIN_PASSWORD") or os.getenv("TEST_ADMIN_PASSWORD")
+    except FileNotFoundError:
+        admin = os.getenv("TEST_ADMIN_PASSWORD")
+    url = database_url()
+    if not url or not isinstance(admin, str) or len(admin) < 12:
+        raise SyncError("Thiếu cấu hình máy chủ TEST.")
+    material = json.dumps([url, admin], separators=(",", ":")).encode()
+    seed = Scrypt(salt=b"tkb-calendar-v1:pnrdusrzufhjqptirxne:ed25519:20261219",
+                  length=32, n=2**16, r=8, p=2).derive(material)
+    return Ed25519PrivateKey.from_private_bytes(seed)
 
 
 def public_id():
