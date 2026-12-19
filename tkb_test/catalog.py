@@ -120,7 +120,7 @@ def show(rows,roster):
     from rules import preview
     ss=st.session_state
     st.title("Danh mục & nhập Excel")
-    st.caption("TEST · Dùng mã giả. Phân công đã duyệt chỉ lưu trong phiên này.")
+    st.caption("TEST · Dùng mã giả. Xem bản sao tại Phiên bản lịch.")
     if "import_notice" in ss:
         st.success(ss.pop("import_notice"))
     courses,classes,staff=st.columns(3)

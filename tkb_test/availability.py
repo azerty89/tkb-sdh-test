@@ -48,7 +48,7 @@ def show(rows,roster):
     ss=st.session_state
     blocks,locks=ss.busy,ss.locks
     st.title("Xếp lại lịch")
-    st.caption("TEST · Tìm ca thay thế từng buổi hoặc theo nhóm, giữ nguyên giảng viên và phòng. Khóa và lịch bận chỉ lưu trong phiên.")
+    st.caption("TEST · Tìm ca thay thế từng buổi hoặc theo nhóm, giữ nguyên giảng viên và phòng. Xem bản sao tại Phiên bản lịch.")
     if "edit_notice" in ss:
         st.success(ss.pop("edit_notice"))
     impacted=[r for r in rows if busy_at(r,blocks)]

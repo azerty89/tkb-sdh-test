@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mail_sim as mail
 from synthetic import schedule
 
-st.set_page_config(page_title="TEST · Giáo vụ SĐH · Danh mục",page_icon="🧪",layout="wide")
+st.set_page_config(page_title="TEST · Giáo vụ SĐH · Phiên bản",page_icon="🧪",layout="wide")
 import dashboard as ui
 import changes
 ui.start()
@@ -50,6 +50,8 @@ rows,notes,conflicts=schedule()
 
 admin=ss.role=="Giáo vụ"
 if admin:
+    import versions
+    base=rows
     roster=sorted({r.lecturer for r in rows if r.lecturer})
     import availability
     ss.setdefault("policy",{"courses":{},"routes":{}})
@@ -64,10 +66,12 @@ with st.sidebar:
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
     pages=["Lịch giảng"]
     if admin:
-        pages=["Tổng quan",*pages,"Danh mục & nhập Excel","Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
+        pages=["Tổng quan",*pages,"Phiên bản lịch","Danh mục & nhập Excel","Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
     page=st.radio("Điều hướng",pages,key="route")
     st.divider()
-    st.caption(ss.role+" · Dữ liệu chỉ tồn tại trong phiên này.")
+    st.caption(ss.role)
+    if admin:
+        versions.autosave(base)
     if st.button("Đăng xuất"):
         ss.clear()
         st.rerun()
@@ -77,6 +81,9 @@ if admin and ss.busy and page!="Xếp lại lịch":
         st.warning(f"Còn {affected} buổi trùng lịch bận. Vào Xếp lại lịch để xử lý trước khi dùng báo cáo.")
 if page in ("Tổng quan","Lịch giảng"):
     if admin:
+        def open_versions():
+            ss.route="Phiên bản lịch"
+        st.button("Phiên bản lịch",on_click=open_versions)
         def open_catalog():
             ss.route="Danh mục & nhập Excel"
         st.button("Danh mục & nhập Excel",on_click=open_catalog)
@@ -112,6 +119,9 @@ if page=="Lịch giảng":
         st.warning(msg)
     st.stop()
 if not admin:
+    st.stop()
+if page=="Phiên bản lịch":
+    versions.show(base,rows)
     st.stop()
 if page=="Danh mục & nhập Excel":
     import catalog
@@ -175,7 +185,7 @@ if page=="Công việc":
     ui.work(rows,ss.clock.date(),ss.jobs)
     st.stop()
 if page=="Nhật ký & khôi phục":
-    st.info("Bản sao nằm trong phiên TEST hiện tại. Đăng xuất sẽ xóa cả bản sao.")
+    st.info("Bản sao email chỉ lưu trong phiên. Để khôi phục lịch, mở Phiên bản lịch.")
     left,right=st.columns(2)
     if left.button("Tạo bản sao"):
         ss.backup=copy.deepcopy((state,ss.clock))

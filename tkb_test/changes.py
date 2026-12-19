@@ -69,7 +69,7 @@ def edit(rows,review_only=False):
     history=ss.changes
     if not review_only:
         st.title("Điều chỉnh lịch")
-        st.caption("Chỉ đổi ngày và ca trong phiên TEST. Đăng xuất hoặc tải lại trang sẽ mất các thay đổi.")
+        st.caption("Chỉ đổi ngày và ca trong phiên TEST. Xem các bản đã lưu tại Phiên bản lịch.")
     if "edit_notice" in ss:
         st.success(ss.pop("edit_notice"))
     draft=ss.get("calendar_draft")
@@ -163,7 +163,7 @@ def assign(rows,roster):
     from io import StringIO
     ss=st.session_state
     st.title("Phân công giảng dạy")
-    st.caption("Giờ theo tổ trong kỳ TEST · Chưa quy đổi định mức. Thay đổi chỉ lưu trong phiên.")
+    st.caption("Giờ theo tổ trong kỳ TEST · Chưa quy đổi định mức. Xem bản sao tại Phiên bản lịch.")
     if "edit_notice" in ss:
         st.success(ss.pop("edit_notice"))
     stats=workload(rows,roster)

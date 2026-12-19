@@ -316,3 +316,21 @@ class SiteTests(unittest.TestCase):
         self.press("Đăng xuất")
         self.login(self.viewer,"Chỉ xem lịch")
         self.assertNotIn("Danh mục & nhập Excel",a.sidebar.radio[0].options)
+
+    def test_versions(self):
+        self.login(self.admin)
+        a=self.app
+        self.press("Phân công giảng dạy")
+        self.press("Xem trước phân công")
+        self.press("Duyệt thử")
+        a.sidebar.radio[0].set_value("Phiên bản lịch").run()
+        self.press("Xem trước lịch gốc")
+        self.assertEqual(len(a.session_state["changes"]),1)
+        self.press("Khôi phục bản đã xem")
+        self.assertFalse(a.session_state["changes"])
+        self.press("Xem bản trước khôi phục")
+        self.press("Khôi phục bản đã xem")
+        self.assertEqual(len(a.session_state["changes"]),1)
+        self.press("Đăng xuất")
+        self.login(self.viewer,"Chỉ xem lịch")
+        self.assertNotIn("Phiên bản lịch",a.sidebar.radio[0].options)
