@@ -25,6 +25,31 @@ def password(key):
         return os.getenv(key)
 
 
+
+@st.cache_resource(ttl=300, show_spinner=False)
+def check_test_storage():
+    # Return only a health flag. No credentials or schedule in the public cache.
+    try:
+        from shared_schedule import database_url
+        from pg_schedule import normalize_url
+        import json
+        import psycopg
+        url = database_url()
+        if not url:
+            return None
+        with psycopg.connect(normalize_url(url), connect_timeout=5, sslmode="require",
+                             application_name="tkb-sdh-test-health", prepare_threshold=None) as db:
+            db.execute("SET TRANSACTION READ ONLY")
+            db.execute("SET LOCAL statement_timeout = '4s'")
+            result = db.execute(
+                "SELECT f.sessions, c.body::jsonb->>1 FROM tkb_sdh_test.fixture_2027 f "
+                "JOIN tkb_sdh_test.calendar c ON c.source=f.stamp WHERE f.stamp=%s",
+                ("6665071528634c39",)).fetchone()
+        return bool(result and result[1] == "6665071528634c39" and
+                    result[0] == json.loads(Path(__file__).with_name("demo32.json").read_text()))
+    except Exception:
+        return False
+
 roles={"Giáo vụ":"TEST_ADMIN_PASSWORD","Chỉ xem lịch":"TEST_VIEWER_PASSWORD"}
 keys={role:password(key) for role,key in roles.items()}
 if not all(isinstance(v,str) and len(v)>=12 for v in keys.values()) or len(set(keys.values()))!=2:
@@ -42,6 +67,10 @@ if "role" not in ss:
                 st.rerun()
             else:
                 st.error("Mật khẩu TEST chưa đúng.")
+    status = check_test_storage()
+    if status is not None:
+        st.caption("Supabase · Đã đối chiếu lịch gốc TEST" if status else
+                   "Supabase · Chưa xác minh được lịch gốc TEST")
     st.stop()
 
 
