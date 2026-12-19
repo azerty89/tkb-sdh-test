@@ -177,12 +177,35 @@ def show_host():
         st.caption("Chưa xác định được Host của Session pooler Singapore từ cấu hình hiện tại.")
 
 
+def viewing(ss):
+    return ss.get("route", "Tổng quan") in ("Tổng quan", "Lịch giảng")
+
+
+@st.fragment(run_every=30)
+def watch_calendar(source, displayed, started):
+    from time import monotonic
+    st.caption("Tự kiểm tra lịch chung mỗi 30 giây khi đang xem.")
+    if monotonic() - started < 2:
+        return
+    try:
+        latest, _ = transact(source)
+    except OSError:
+        st.warning("Chưa kiểm tra được lịch chung. Sẽ thử lại sau 30 giây.")
+        return
+    if latest != displayed:
+        st.rerun()
+
+
 def panel(base, admin):
     ss = st.session_state
     source = versions.stamp(base)
     try:
         remote = use_bridge()
         rev, raw = transact(source)
+        auto = remote and source == SOURCE and raw is not None
+        if auto and (not admin or viewing(ss)):
+            from time import monotonic
+            watch_calendar(source, rev, monotonic())
         if admin:
             st.caption("Kho TEST · PostgreSQL / Supabase" if remote else "Kho TEST · SQLite tạm thời")
             if remote and source != SOURCE:
@@ -203,6 +226,20 @@ def panel(base, admin):
             return []
         current = versions.current(base, ss)
         original = versions.encode(base, [], {}, set(), set(), {"courses": {}, "routes": {}})
+        if auto and ss.shared_rev == rev and current == raw:
+            ss["_synced_body"] = raw
+            ss["_synced_rev"] = rev
+        if (auto and ss.shared_rev != rev and viewing(ss)
+                and not ss.get("calendar_draft") and not ss.get("preview_latest")
+                and ss.shared_rev and ss.shared_rev == ss.get("_synced_rev")
+                and current == ss.get("_synced_body")):
+            state = versions.decode(raw, base)
+            ss.update(state)
+            ss.shared_rev = rev
+            ss["_synced_body"] = raw
+            ss["_synced_rev"] = rev
+            current = raw
+            st.success("Đã nhận lịch mới từ thiết bị khác.")
         stale = ss.shared_rev != rev
         dirty = current != (raw or original)
         draft = bool(ss.get("calendar_draft"))
