@@ -17,8 +17,8 @@ def validate(rows,plan,blocks,locks,policy=None):
         return ["Lịch gốc đã thay đổi. Hãy tính lại."]
     fixed=[r for r in rows if identity(r) not in keys]
     for old,new in plan:
-        if new!=old._replace(session_date=new.session_date,shift=new.shift):
-            return ["Phương án thay đổi dữ liệu ngoài ngày và ca."]
+        if new not in (old._replace(session_date=new.session_date,shift=new.shift),old._replace(lecturer=new.lecturer)):
+            return ["Phương án thay đổi trường không được phép."]
         errors=problems(fixed+[old],old,new,blocks,locks,policy)
         if errors:
             return errors

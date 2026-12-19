@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mail_sim as mail
 from synthetic import schedule
 
-st.set_page_config(page_title="TEST · Giáo vụ SĐH · Quy tắc",page_icon="🧪",layout="wide")
+st.set_page_config(page_title="TEST · Giáo vụ SĐH · Danh mục",page_icon="🧪",layout="wide")
 import dashboard as ui
 import changes
 ui.start()
@@ -64,7 +64,7 @@ with st.sidebar:
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
     pages=["Lịch giảng"]
     if admin:
-        pages=["Tổng quan",*pages,"Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
+        pages=["Tổng quan",*pages,"Danh mục & nhập Excel","Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
     page=st.radio("Điều hướng",pages,key="route")
     st.divider()
     st.caption(ss.role+" · Dữ liệu chỉ tồn tại trong phiên này.")
@@ -77,6 +77,9 @@ if admin and ss.busy and page!="Xếp lại lịch":
         st.warning(f"Còn {affected} buổi trùng lịch bận. Vào Xếp lại lịch để xử lý trước khi dùng báo cáo.")
 if page in ("Tổng quan","Lịch giảng"):
     if admin:
+        def open_catalog():
+            ss.route="Danh mục & nhập Excel"
+        st.button("Danh mục & nhập Excel",on_click=open_catalog)
         def open_planner():
             ss.route="Xếp lại lịch"
         st.button("Xếp lại lịch",on_click=open_planner)
@@ -109,6 +112,10 @@ if page=="Lịch giảng":
         st.warning(msg)
     st.stop()
 if not admin:
+    st.stop()
+if page=="Danh mục & nhập Excel":
+    import catalog
+    catalog.show(rows,roster)
     st.stop()
 if page=="Quy tắc xếp lịch":
     import rules

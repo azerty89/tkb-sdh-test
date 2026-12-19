@@ -296,3 +296,23 @@ class SiteTests(unittest.TestCase):
         self.press("Đăng xuất")
         self.login(self.viewer,"Chỉ xem lịch")
         self.assertNotIn("Quy tắc xếp lịch",a.sidebar.radio[0].options)
+
+    def test_catalog(self):
+        self.login(self.admin)
+        self.press("Danh mục & nhập Excel")
+        a=self.app
+        self.assertEqual(len(a.dataframe[0].value),540)
+        a.main.radio[0].set_value("Nhập Excel").run()
+        self.assertFalse(a.exception)
+        self.assertEqual(len(a.get("download_button")),1)
+        a.main.radio[0].set_value("Đổi GV trực tiếp").run()
+        a.multiselect[0].set_value([0,1]).run()
+        a.selectbox[-1].select("GV 19").run()
+        self.press("Duyệt phân công TEST")
+        self.assertEqual(len(a.session_state["changes"]),2)
+        a.sidebar.radio[0].set_value("Điều chỉnh lịch").run()
+        self.press("Hoàn tác lần gần nhất")
+        self.assertFalse(a.session_state["changes"])
+        self.press("Đăng xuất")
+        self.login(self.viewer,"Chỉ xem lịch")
+        self.assertNotIn("Danh mục & nhập Excel",a.sidebar.radio[0].options)
