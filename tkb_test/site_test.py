@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mail_sim as mail
 from synthetic import schedule
 
-st.set_page_config(page_title="TEST · Giáo vụ SĐH · Phân công",page_icon="🧪",layout="wide")
+st.set_page_config(page_title="TEST · Giáo vụ SĐH · Báo cáo",page_icon="🧪",layout="wide")
 import dashboard as ui
 import changes
 ui.start()
@@ -59,7 +59,7 @@ with st.sidebar:
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
     pages=["Lịch giảng"]
     if admin:
-        pages=["Tổng quan",*pages,"Phân công giảng dạy","Điều chỉnh lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
+        pages=["Tổng quan",*pages,"Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
     page=st.radio("Điều hướng",pages,key="route")
     st.divider()
     st.caption(ss.role+" · Dữ liệu chỉ tồn tại trong phiên này.")
@@ -74,6 +74,9 @@ if page in ("Tổng quan","Lịch giảng"):
         def open_assignments():
             ss.route="Phân công giảng dạy"
         st.button("Phân công giảng dạy",on_click=open_assignments)
+        def open_reports():
+            ss.route="Báo cáo & xuất lịch"
+        st.button("Báo cáo & xuất lịch",on_click=open_reports)
         if ss.changes:
             st.caption(f"{len(ss.changes)} thay đổi lịch trong phiên TEST")
     if st.toggle("Toàn bộ 32 lịch · Xem cả kỳ",key="full_term_view"):
@@ -91,6 +94,10 @@ if page=="Lịch giảng":
         st.warning(msg)
     st.stop()
 if not admin:
+    st.stop()
+if page=="Báo cáo & xuất lịch":
+    import reports
+    reports.show(rows)
     st.stop()
 if page=="Phân công giảng dạy":
     changes.assign(rows,roster)

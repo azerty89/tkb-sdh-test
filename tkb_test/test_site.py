@@ -182,3 +182,22 @@ class SiteTests(unittest.TestCase):
         self.login(self.viewer,"Chỉ xem lịch")
         self.assertNotIn("Phân công giảng dạy",a.sidebar.radio[0].options)
         self.assertFalse(any(b.label=="Phân công giảng dạy" for b in a.button))
+
+    def test_reports(self):
+        self.login(self.admin)
+        self.press("Phân công giảng dạy")
+        self.press("Xem trước phân công")
+        self.app.sidebar.radio[0].set_value("Tổng quan").run()
+        self.press("Báo cáo & xuất lịch")
+        a=self.app
+        self.assertEqual(len(a.get("download_button")),2)
+        self.assertTrue(a.warning)
+        self.assertFalse(a.session_state["changes"])
+        self.assertEqual(a.metric[1].value,"540")
+        a.selectbox[0].select("TEST-01").run()
+        a.selectbox[1].select("Lớp 02").run()
+        self.assertTrue(a.info)
+        self.assertFalse(a.get("download_button"))
+        self.press("Đăng xuất")
+        self.login(self.viewer,"Chỉ xem lịch")
+        self.assertNotIn("Báo cáo & xuất lịch",a.sidebar.radio[0].options)
