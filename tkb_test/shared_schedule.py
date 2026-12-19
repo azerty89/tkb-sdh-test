@@ -14,14 +14,40 @@ class Conflict(Exception):
     pass
 
 
+class SyncError(OSError):
+    pass
+
+
+def diagnosis(error):
+    if isinstance(error, ImportError):
+        return "DB01 · Thiếu thư viện PostgreSQL. Kiểm tra cài đặt psycopg trên Streamlit."
+    message = str(error).lower()
+    for terms, label in [
+        (("tenant or user not found",), "DB02 · Kiểm tra máy chủ và tên người dùng của Session pooler."),
+        (("password authentication", "no password", "authentication failed"), "DB03 · Kiểm tra mật khẩu cơ sở dữ liệu trong Secrets."),
+        (("invalid uri", "invalid percent", "invalid integer", "invalid connection"), "DB04 · Kiểm tra URI và mã hóa ký tự đặc biệt trong mật khẩu."),
+        (("translate host", "resolve", "name or service", "getaddrinfo"), "DB05 · Không tìm thấy máy chủ. Kiểm tra địa chỉ Session pooler."),
+        (("timeout", "timed out", "unreachable", "refused"), "DB06 · Không kết nối được máy chủ. Kiểm tra Session pooler, cổng 5432."),
+        (("permission denied", "does not exist"), "DB07 · Kiểm tra dự án, bảng lịch và quyền truy cập."),
+        (("ssl", "tls"), "DB08 · Không thiết lập được kết nối bảo mật."),
+    ]:
+        if any(term in message for term in terms):
+            return label
+    return "DB09 · PostgreSQL chưa phản hồi đúng. Thử lại hoặc kiểm tra cấu hình TEST."
+
+
 def database_url():
     key = "TEST_SUPABASE_DB_URL"
     try:
         value = st.secrets.get(key, os.getenv(key))
     except FileNotFoundError:
         value = os.getenv(key)
+    if isinstance(value, str):
+        value = value.strip()
+        if "[YOUR-PASSWORD]" in value:
+            raise SyncError("DB04 · Chưa thay phần mật khẩu mẫu trong URI.")
     if value is not None and (not isinstance(value, str) or not value.startswith(("postgresql://", "postgres://"))):
-        raise ValueError("Invalid TEST configuration")
+        raise SyncError("DB04 · TEST_SUPABASE_DB_URL phải là URI bắt đầu bằng postgresql://")
     return value
 
 
@@ -33,8 +59,8 @@ def transact(source, expected=None, body=None):
             return pg_schedule.transact(url, source, expected, body, Conflict)
         except Conflict:
             raise
-        except Exception:
-            raise OSError("TEST PostgreSQL unavailable") from None
+        except Exception as error:
+            raise SyncError(diagnosis(error)) from None
     DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(DB, timeout=3)) as con, con:
         con.execute("CREATE TABLE IF NOT EXISTS calendar (source TEXT PRIMARY KEY, rev TEXT, body TEXT)")
@@ -114,8 +140,13 @@ def panel(base, admin):
         return ss.changes
     except Conflict:
         st.warning("Thiết bị khác vừa lưu. Thay đổi của anh vẫn còn trong phiên.")
-    except (sqlite3.Error, OSError, ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError):
-        st.error("Không thể đồng bộ. Kiểm tra kho TEST hoặc bản sao JSON.")
+    except (sqlite3.Error, OSError, ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError) as error:
+        st.error("Chưa đồng bộ lịch chung.")
+        if admin:
+            st.caption(str(error) if isinstance(error, SyncError) else "DB10 · Không đọc được kho hoặc dữ liệu lịch TEST.")
+            st.caption("Lịch đang xem có thể khác lịch chung. Giữ bản JSON trước khi tải lại trang.")
+        if st.button("Kiểm tra cập nhật", key="retry_shared", type="primary"):
+            st.rerun()
         if not admin:
             if st.button("Đăng xuất"):
                 ss.clear()
