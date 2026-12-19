@@ -201,3 +201,57 @@ class SiteTests(unittest.TestCase):
         self.press("Đăng xuất")
         self.login(self.viewer,"Chỉ xem lịch")
         self.assertNotIn("Báo cáo & xuất lịch",a.sidebar.radio[0].options)
+
+    def test_planner(self):
+        from datetime import date
+        self.login(self.admin)
+        self.press("Xếp lại lịch")
+        a=self.app
+        a.date_input[0].set_value(date(2027,3,8)).run()
+        self.press("Thêm lịch bận")
+        self.assertEqual(a.metric[1].value,"3")
+        self.press("Khóa buổi này")
+        self.assertEqual(a.metric[2].value,"1")
+        self.assertFalse(any(b.label=="Xem trước phương án" for b in a.button))
+        self.press("Mở khóa buổi này")
+        self.press("Xem trước phương án")
+        self.assertEqual(a.session_state["changes"],[])
+        self.press("Duyệt thử")
+        self.assertEqual(a.metric[1].value,"2")
+        self.assertTrue(next(b for b in a.button if b.label=="Hoàn tác lần gần nhất").disabled)
+        self.press("Xóa · GV 01 · 08/03/2027 · Cả ngày")
+        self.press("Hoàn tác lần gần nhất")
+        self.assertEqual(a.session_state["changes"],[])
+        self.press("Đăng xuất")
+        self.login(self.viewer,"Chỉ xem lịch")
+        self.assertNotIn("Xếp lại lịch",a.sidebar.radio[0].options)
+
+    def test_bounds(self):
+        from synthetic import schedule
+        from changes import identity,problems
+        from availability import ALL,options,busy_at
+        rows=schedule()[0]
+        old=rows[0]
+        new=old._replace(shift="Tối")
+        lock={identity(old)}
+        self.assertTrue(problems(rows,old,new,(),lock))
+        self.assertTrue(problems(rows,old,old._replace(lecturer="GV 02"),(),lock))
+        self.assertFalse(options(rows,old,(),lock))
+        block={(old.lecturer,old.session_date,"Chiều")}
+        self.assertTrue(busy_at(new,block))
+        self.assertFalse(busy_at(old._replace(shift="C2"),{(old.lecturer,old.session_date,"C1")}))
+        self.assertFalse(options(rows,old,{(old.lecturer,old.session_date,ALL)},(),0,False))
+        self.assertTrue(all(not problems(rows,old,r,block) for r in options(rows,old,block,(),14,False)))
+
+    def test_draft_rechecked(self):
+        self.login(self.admin)
+        a=self.app
+        self.press("Xếp lại lịch")
+        self.press("Xem trước phương án")
+        _,next_row=a.session_state["calendar_draft"]
+        a.selectbox[0].select(next_row.lecturer).run()
+        a.date_input[0].set_value(next_row.session_date).run()
+        self.press("Thêm lịch bận")
+        self.assertTrue(next(b for b in a.button if b.label=="Duyệt thử").disabled)
+        self.assertFalse(a.session_state["changes"])
+        self.press("Bỏ nháp")

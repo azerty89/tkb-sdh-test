@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mail_sim as mail
 from synthetic import schedule
 
-st.set_page_config(page_title="TEST · Giáo vụ SĐH · Báo cáo",page_icon="🧪",layout="wide")
+st.set_page_config(page_title="TEST · Giáo vụ SĐH · Xếp lại lịch",page_icon="🧪",layout="wide")
 import dashboard as ui
 import changes
 ui.start()
@@ -51,6 +51,9 @@ rows,notes,conflicts=schedule()
 admin=ss.role=="Giáo vụ"
 if admin:
     roster=sorted({r.lecturer for r in rows if r.lecturer})
+    import availability
+    ss.setdefault("busy",set())
+    ss.setdefault("locks",set())
     ss.setdefault("changes",[])
     if ss.changes:
         rows=changes.apply_history(rows,ss.changes)
@@ -59,15 +62,22 @@ with st.sidebar:
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
     pages=["Lịch giảng"]
     if admin:
-        pages=["Tổng quan",*pages,"Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
+        pages=["Tổng quan",*pages,"Xếp lại lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
     page=st.radio("Điều hướng",pages,key="route")
     st.divider()
     st.caption(ss.role+" · Dữ liệu chỉ tồn tại trong phiên này.")
     if st.button("Đăng xuất"):
         ss.clear()
         st.rerun()
+if admin and ss.busy and page!="Xếp lại lịch":
+    affected=sum(availability.busy_at(r,ss.busy) for r in rows)
+    if affected:
+        st.warning(f"Còn {affected} buổi trùng lịch bận. Vào Xếp lại lịch để xử lý trước khi dùng báo cáo.")
 if page in ("Tổng quan","Lịch giảng"):
     if admin:
+        def open_planner():
+            ss.route="Xếp lại lịch"
+        st.button("Xếp lại lịch",on_click=open_planner)
         def open_editor():
             ss.route="Điều chỉnh lịch"
         st.button("Xem bản nháp" if "calendar_draft" in ss else "Đổi ngày hoặc ca",on_click=open_editor)
@@ -94,6 +104,9 @@ if page=="Lịch giảng":
         st.warning(msg)
     st.stop()
 if not admin:
+    st.stop()
+if page=="Xếp lại lịch":
+    availability.show(rows,roster)
     st.stop()
 if page=="Báo cáo & xuất lịch":
     import reports

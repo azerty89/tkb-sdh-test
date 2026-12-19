@@ -23,7 +23,14 @@ def describe(r):
     return f"{r.session_date:%d/%m/%Y} · {r.shift} · {r.room or 'Chưa có phòng'} · {r.lecturer}"
 
 
-def problems(rows,old,new):
+def checked(rows,old,new):
+    return problems(rows,old,new,st.session_state.busy,st.session_state.locks)
+
+
+def problems(rows,old,new,blocks=(),locks=()):
+    from availability import busy_at
+    if identity(old) in locks:
+        return ["Buổi đã khóa. Mở khóa tại Xếp lại lịch trước khi thay đổi."]
     errors=[]
     if old not in rows or not new.lecturer or new not in (old._replace(session_date=new.session_date,shift=new.shift),old._replace(lecturer=new.lecturer)):
         return ["Buổi gốc đã thay đổi. Hãy chọn lại."]
@@ -31,6 +38,8 @@ def problems(rows,old,new):
         return ["Chọn ngày và ca trong kỳ thử nghiệm."]
     if old==new:
         return ["Chưa thay đổi ngày hoặc ca."]
+    if busy_at(new,blocks):
+        errors.append(f"{new.lecturer} bận trong ca đã chọn.")
     start,end=SHIFTS[new.shift]
     for other in rows:
         if identity(other)==identity(old) or other.session_date!=new.session_date:
@@ -67,14 +76,14 @@ def edit(rows,review_only=False):
         st.write(f"{old.schedule_id} · {old.subject} · {old.cohort} · Bài {old.stt} · Tổ {old.group_label}")
         st.write("**Hiện tại**　"+describe(old))
         st.write("**Đề xuất**　"+describe(new))
-        errors=problems(rows,old,new)
+        errors=checked(rows,old,new)
         for message in errors:
             st.error(message)
         if not errors:
-            st.info("Chưa thấy trùng giảng viên, phòng hoặc tổ theo mã TEST. Chưa kiểm tra lịch bận, thứ tự bài, hạn và thời gian di chuyển.")
+            st.info("Chưa thấy trùng giảng viên, phòng hoặc tổ theo mã TEST. Đã xét lịch bận trong TEST. Chưa kiểm tra thứ tự bài, hạn và thời gian di chuyển.")
         if old.lecturer!=new.lecturer:
             st.caption("Cần xác nhận chuyên môn trước khi phân công thật.")
-        if st.button("Duyệt thử",type="primary",disabled=bool(errors)) and not problems(rows,old,new):
+        if st.button("Duyệt thử",type="primary",disabled=bool(errors)) and not checked(rows,old,new):
             history.append(draft)
             del ss.calendar_draft
             ss.edit_notice="Đã cập nhật lịch TEST · "+describe(new)
@@ -115,7 +124,11 @@ def edit(rows,review_only=False):
         st.subheader("Thay đổi đã duyệt trong phiên")
         for before,after in reversed(history):
             st.write(f"{before.schedule_id} · Bài {before.stt} · Tổ {before.group_label} · {describe(before)} → {describe(after)}")
-        if st.button("Hoàn tác lần gần nhất",disabled=bool(draft)):
+        before,after=history[-1]
+        blocked=checked(rows,after,before)
+        if blocked:
+            st.caption("Chưa thể hoàn tác · "+blocked[0])
+        if st.button("Hoàn tác lần gần nhất",disabled=bool(draft or blocked)):
             before,_=history.pop()
             ss.focus_day=before.session_date
             ss.edit_notice="Đã hoàn tác · "+describe(before)
@@ -171,13 +184,13 @@ def assign(rows,roster):
         st.write(f"{old.kind} · {old.hours:g} giờ · {old.room}")
         totals={x["Giảng viên"]:x["Tổng giờ"] for x in stats}
         others=[k for k in roster if k!=teacher]
-        others.sort(key=lambda k:(bool(problems(rows,old,old._replace(lecturer=k))),totals[k],k))
+        others.sort(key=lambda k:(bool(checked(rows,old,old._replace(lecturer=k))),totals[k],k))
         target=st.selectbox("Giảng viên nhận buổi",others,
             format_func=lambda k:f"{k} · {totals[k]:g} giờ",key=f"target_{teacher}_{code}_{i}_{len(ss.changes)}")
         new=old._replace(lecturer=target)
         st.write(f"{teacher} từ {totals[teacher]:g} còn {totals[teacher]-old.hours:g} giờ · "
                  f"{target} từ {totals[target]:g} lên {totals[target]+old.hours:g} giờ")
-        for msg in problems(rows,old,new):
+        for msg in checked(rows,old,new):
             st.error(msg)
         st.caption("Chưa xác nhận chuyên môn, lịch bận ngoài hệ thống hoặc thời gian di chuyển.")
         if st.button("Xem trước phân công",type="primary"):
