@@ -51,7 +51,77 @@ def database_url():
     return value
 
 
+def use_bridge():
+    try:
+        return database_url() is not None
+    except SyncError:
+        return True
+
+
+SOURCE = "6665071528634c39"
+ENDPOINT = "https://pnrdusrzufhjqptirxne.supabase.co/functions/v1/tkb-calendar-v1"
+
+
+def server_key():
+    import tempfile
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    folder = Path.home() / ".tkb_sdh_test"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = folder / "signing-v1"
+    if not path.exists():
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
+            tmp.write(Ed25519PrivateKey.generate().private_bytes_raw())
+        try:
+            os.link(tmp.name, path)
+        except FileExistsError:
+            pass
+        finally:
+            os.unlink(tmp.name)
+    return Ed25519PrivateKey.from_private_bytes(path.read_bytes())
+
+
+def public_id():
+    import base64
+    return base64.b64encode(server_key().public_key().public_bytes_raw()).decode()
+
+
+def signed_calendar(expected=None, body=None, verify=False):
+    import json, time, base64
+    from urllib.request import Request, build_opener, HTTPRedirectHandler
+    from urllib.error import HTTPError
+
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
+    try:
+        payload = json.dumps(dict(scope="tkb-calendar-v1", source=SOURCE,
+            ts=int(time.time()), nonce=uuid4().hex, expected=expected,
+            body=body, verify=verify), ensure_ascii=False).encode()
+        sig = base64.b64encode(server_key().sign(payload)).decode()
+        req = Request(ENDPOINT, data=payload, headers={
+            "Content-Type":"application/json", "X-TKB-Signature":sig})
+        with build_opener(NoRedirect).open(req, timeout=12) as response:
+            result = json.loads(response.read(3500000))
+        if verify and result["sessions"] != json.loads(Path(__file__).with_name("demo32.json").read_text()):
+            raise ValueError
+        raw = result["body"]
+        if json.loads(raw)[:2] != ["TEST-SDH-1",SOURCE] or not result["rev"]:
+            raise ValueError
+        if body is not None and raw != body:
+            raise ValueError
+        return result["rev"], raw
+    except HTTPError as e:
+        if e.code == 409:
+            raise Conflict from None
+        raise SyncError("TEST · Supabase HTTP " + str(e.code)) from None
+    except Exception:
+        raise SyncError("TEST · Chưa xác minh được dữ liệu Supabase.") from None
+
+
 def transact(source, expected=None, body=None):
+    if source == SOURCE and use_bridge():
+        return signed_calendar(expected, body, verify=body is None)
     url = database_url()
     if url is not None:
         try:
@@ -111,14 +181,14 @@ def panel(base, admin):
     ss = st.session_state
     source = versions.stamp(base)
     try:
-        remote = database_url() is not None
+        remote = use_bridge()
         rev, raw = transact(source)
         if admin:
             st.caption("Kho TEST · PostgreSQL / Supabase" if remote else "Kho TEST · SQLite tạm thời")
-            if remote:
+            if remote and source != SOURCE:
                 with st.popover("Xem Host kết nối"):
                     show_host()
-        if not admin or "shared_rev" not in ss:
+        if not admin or "shared_rev" not in ss or (ss.get("shared_rev") is None and raw is not None and versions.current(base, ss) == raw):
             if raw is not None:
                 state = versions.decode(raw, base)
                 if not admin:
@@ -178,7 +248,8 @@ def panel(base, admin):
         st.error("Chưa đồng bộ lịch chung.")
         if admin:
             st.caption(str(error) if isinstance(error, SyncError) else "DB10 · Không đọc được kho hoặc dữ liệu lịch TEST.")
-            show_host()
+            if source != SOURCE:
+                show_host()
             st.caption("Lịch đang xem có thể khác lịch chung. Giữ bản JSON trước khi tải lại trang.")
         if st.button("Kiểm tra cập nhật", key="retry_shared", type="primary"):
             st.rerun()
