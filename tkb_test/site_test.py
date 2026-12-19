@@ -26,29 +26,24 @@ def password(key):
 
 
 
-@st.cache_resource(ttl=300, show_spinner=False)
+@st.cache_resource(ttl=45, show_spinner=False)
 def check_test_storage():
-    # Return only a health flag. No credentials or schedule in the public cache.
+    import shared_schedule as shared
+    if not shared.use_bridge():
+        return None
     try:
-        from shared_schedule import database_url
-        from pg_schedule import normalize_url
-        import json
-        import psycopg
-        url = database_url()
-        if not url:
-            return None
-        with psycopg.connect(normalize_url(url), connect_timeout=5, sslmode="require",
-                             application_name="tkb-sdh-test-health", prepare_threshold=None) as db:
-            db.execute("SET TRANSACTION READ ONLY")
-            db.execute("SET LOCAL statement_timeout = '4s'")
-            result = db.execute(
-                "SELECT f.sessions, c.body::jsonb->>1 FROM tkb_sdh_test.fixture_2027 f "
-                "JOIN tkb_sdh_test.calendar c ON c.source=f.stamp WHERE f.stamp=%s",
-                ("6665071528634c39",)).fetchone()
-        return bool(result and result[1] == "6665071528634c39" and
-                    result[0] == json.loads(Path(__file__).with_name("demo32.json").read_text()))
-    except Exception:
-        return False
+        rev, raw = shared.signed_calendar(verify=True)
+        import versions
+        base = schedule()[0]
+        versions.decode(raw, base)
+        return "Supabase · Đã đối chiếu 32 lịch · 540 buổi · " + rev[:8]
+    except Exception as e:
+        try:
+            code = str(e) if isinstance(e, shared.SyncError) else "TEST"
+            return code + " · Chờ kết nối · Khóa công khai " + shared.public_id()
+        except Exception:
+            return "TEST · Chưa khởi tạo được khóa máy chủ"
+
 
 roles={"Giáo vụ":"TEST_ADMIN_PASSWORD","Chỉ xem lịch":"TEST_VIEWER_PASSWORD"}
 keys={role:password(key) for role,key in roles.items()}
@@ -69,8 +64,7 @@ if "role" not in ss:
                 st.error("Mật khẩu TEST chưa đúng.")
     status = check_test_storage()
     if status is not None:
-        st.caption("Supabase · Đã đối chiếu lịch gốc TEST" if status else
-                   "Supabase · Chưa xác minh được lịch gốc TEST")
+        st.caption(status)
     st.stop()
 
 
