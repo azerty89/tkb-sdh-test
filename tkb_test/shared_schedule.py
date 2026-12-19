@@ -76,6 +76,37 @@ def transact(source, expected=None, body=None):
         return rev, raw
 
 
+def pool_host():
+    """Return only an allowlisted Singapore session endpoint, never userinfo."""
+    import re
+    try:
+        url = database_url()
+    except (ValueError, OSError):
+        return None
+    if not url:
+        return None
+    userinfo, sep, endpoint = url.rpartition("@")
+    if not sep or not re.fullmatch(
+        r"postgres(?:ql)?://(?:postgres|tkb_test_app)\.pnrdusrzufhjqptirxne:.+",
+        userinfo,
+    ):
+        return None
+    match = re.fullmatch(
+        r"(aws-[0-9]{1,4}-ap-southeast-1\.pooler\.supabase\.com)(?::5432)?/postgres(?:\?sslmode=require)?",
+        endpoint.lower(),
+    )
+    return match.group(1) if match else None
+
+
+def show_host():
+    host = pool_host()
+    if host:
+        st.caption("Session pooler · Host đã lưu trong Secrets · cổng 5432")
+        st.code(host, language=None)
+    else:
+        st.caption("Chưa xác định được Host của Session pooler Singapore từ cấu hình hiện tại.")
+
+
 def panel(base, admin):
     ss = st.session_state
     source = versions.stamp(base)
@@ -84,6 +115,9 @@ def panel(base, admin):
         rev, raw = transact(source)
         if admin:
             st.caption("Kho TEST · PostgreSQL / Supabase" if remote else "Kho TEST · SQLite tạm thời")
+            if remote:
+                with st.popover("Xem Host kết nối"):
+                    show_host()
         if not admin or "shared_rev" not in ss:
             if raw is not None:
                 state = versions.decode(raw, base)
@@ -144,6 +178,7 @@ def panel(base, admin):
         st.error("Chưa đồng bộ lịch chung.")
         if admin:
             st.caption(str(error) if isinstance(error, SyncError) else "DB10 · Không đọc được kho hoặc dữ liệu lịch TEST.")
+            show_host()
             st.caption("Lịch đang xem có thể khác lịch chung. Giữ bản JSON trước khi tải lại trang.")
         if st.button("Kiểm tra cập nhật", key="retry_shared", type="primary"):
             st.rerun()
