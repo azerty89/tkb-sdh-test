@@ -57,7 +57,18 @@ if "role" not in ss:
         role=st.selectbox("Vai trò",list(roles))
         value=st.text_input("Mật khẩu TEST",type="password")
         if st.form_submit_button("Đăng nhập",type="primary"):
-            if hmac.compare_digest(value.encode(),keys[role].encode()):
+            # Optional individual staff passwords in Streamlit Secrets.
+            from collections.abc import Mapping
+            staff = password("TEST_STAFF") if role == "Giáo vụ" else None
+            matches = [name for name, secret in (staff.items() if isinstance(staff, Mapping) else ())
+                       if isinstance(secret,str) and len(secret)>=12 and secret not in keys.values()
+                       and isinstance(name,str) and name.strip() and len(name)<=60
+                       and hmac.compare_digest(value.encode(),secret.encode())]
+            if len(matches)==1:
+                ss.staff_id=matches[0]
+                ss.role=role
+                st.rerun()
+            elif hmac.compare_digest(value.encode(),keys[role].encode()):
                 ss.role=role
                 st.rerun()
             else:
@@ -112,6 +123,8 @@ with st.sidebar:
     page=st.radio("Điều hướng",pages,key="route")
     st.divider()
     st.caption(ss.role)
+    if ss.get("staff_id"):
+        st.text(ss.staff_id)
     if admin:
         versions.autosave(base)
     if st.button("Đăng xuất"):
