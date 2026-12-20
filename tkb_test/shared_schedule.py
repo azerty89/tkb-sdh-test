@@ -97,7 +97,8 @@ def signed_calendar(expected=None, body=None, verify=False, history=None):
     try:
         payload = json.dumps(dict(scope="tkb-calendar-v1", source=SOURCE,
             ts=int(time.time()), nonce=uuid4().hex, expected=expected,
-            body=body, verify=verify, history=history), ensure_ascii=False).encode()
+            body=body, verify=verify, history=history,
+            actor=st.session_state.get("audit_actor") if body is not None else None), ensure_ascii=False).encode()
         sig = base64.b64encode(server_key().sign(payload)).decode()
         req = Request(ENDPOINT, data=payload, headers={
             "Content-Type":"application/json", "X-TKB-Signature":sig})
@@ -200,6 +201,62 @@ def watch_calendar(source, displayed, started):
         st.rerun()
 
 
+def audit_rows(base, before, after):
+    from changes import identity, apply_history, describe
+    def flatten(raw):
+        state = versions.decode(raw, base)
+        result = {}
+        for r in apply_history(base, state["changes"]):
+            key = (r.schedule_id, f"Bài {r.stt} · Tổ {r.group_label}")
+            result[key] = describe(r)
+        for code, num, group in state["locks"]:
+            result[code, f"Khóa bài {num} · Tổ {group}"] = "Khóa"
+        for teacher, day, shift in state["busy"]:
+            result[teacher, f"{day:%d/%m/%Y} · {shift}"] = "Bận"
+        for code, (a,b,d) in state["policy"]["courses"].items():
+            result[code, "Quy tắc học phần"] = f"{a} · {b} · {d or '—'}"
+        for (a,b), (minutes,level) in state["policy"]["routes"].items():
+            result[a+" → "+b, "Di chuyển"] = f"{minutes} phút · {level}"
+        return result
+    left, right = flatten(before), flatten(after)
+    return [{"Đối tượng":k[0], "Nội dung":k[1], "Trước":left.get(k,"—"),
+             "Sau":right.get(k,"—")} for k in sorted(left.keys() | right.keys())
+            if left.get(k) != right.get(k)]
+
+
+def audit_panel(base):
+    if st.session_state.get("role") != "Giáo vụ":
+        return
+    st.subheader("Nhật ký lưu lịch chung")
+    st.caption("100 lần lưu gần nhất · Giờ Việt Nam · Tên tự khai chưa được xác minh.")
+    try:
+        items = signed_calendar(history="list")
+        kinds = {"staff":"Tài khoản cá nhân","declared":"Tự khai"}
+        labels = {i["rev"]:i["stamp"]+" · "+(i.get("actor") or "Chưa rõ người lưu")+
+                  " · "+i["rev"][:8] for i in items}
+        if not items:
+            st.info("Chưa có bản lưu.")
+            return
+        rev = st.selectbox("Chọn lần lưu để đối chiếu",list(labels),format_func=labels.get)
+        item = next(i for i in items if i["rev"] == rev)
+        st.text(kinds.get(item.get("identity_kind"),"Không có định danh")+
+                " · Phiên "+(item.get("session_ref") or "—"))
+        prior = item.get("previous_rev")
+        if prior:
+            before = signed_calendar(history=prior)[1]
+            after = signed_calendar(history=rev)[1]
+            diff = audit_rows(base, before, after)
+            st.caption(f"{prior[:8]} → {rev[:8]} · {len(diff)} mục thay đổi")
+            if diff:
+                st.dataframe(diff,hide_index=True,width="stretch")
+            else:
+                st.info("Không có khác biệt về lịch, khóa buổi, lịch bận hoặc quy tắc.")
+        else:
+            st.info("Mốc ban đầu. Chưa có bản trước để đối chiếu.")
+    except (OSError, KeyError, ValueError, TypeError, IndexError, OverflowError, RecursionError):
+        st.warning("Chưa đọc được nhật ký Supabase. Lịch đang dùng được giữ nguyên.")
+
+
 def archive_panel(base, rev):
     ss = st.session_state
     if ss.get("role") != "Giáo vụ":
@@ -288,14 +345,26 @@ def panel(base, admin):
                 st.success("Đã khớp lịch chung.")
             if draft:
                 st.caption("Xử lý bản nháp trước khi đồng bộ.")
+            needs_name = auto and dirty and not stale and not draft
+            personal = ss.get("staff_id")
+            name = personal
+            if needs_name and not personal:
+                name = st.text_input("Tên hoặc mã người lưu (tự khai)",value=ss.get("last_actor",""),
+                                     max_chars=60, help="Chỉ nhập tên hoặc mã giáo vụ, không nhập mật khẩu.").strip()
+            if needs_name and personal:
+                st.text("Người lưu · " + personal)
             check, publish = st.columns(2)
             if check.button("Kiểm tra cập nhật"):
                 st.rerun()
-            if publish.button("Lưu lên lịch chung", disabled=stale or draft or not dirty, type="primary"):
+            if publish.button("Lưu lên lịch chung", disabled=stale or draft or not dirty or (needs_name and not name), type="primary"):
                 if len(current.encode()) > versions.MAX:
                     st.error("Bản lịch quá lớn. Hãy xuất Excel.")
                     return ss.changes
                 versions.decode(current, base)
+                if auto:
+                    ss.last_actor = name
+                    ss.audit_actor = dict(name=name, kind="staff" if personal else "declared",
+                                          session=ss.setdefault("audit_session",uuid4().hex[:12]))
                 ss.shared_rev, _ = transact(source, ss.shared_rev, current)
                 st.rerun()
             if stale:
@@ -305,12 +374,14 @@ def panel(base, admin):
                 if st.button("Nhận lịch chung", disabled=draft or not agree, key="receive_"+rev):
                     if raw is not None:
                         versions.decode(raw, base)
-                    role = ss.role
+                    keep = {k:ss[k] for k in ("role","staff_id","audit_session","last_actor") if k in ss}
                     ss.clear()
-                    ss.role = role
+                    ss.update(keep)
                     st.rerun()
         if auto and ss.get("route") == "Phiên bản lịch":
             archive_panel(base, rev)
+        if auto and ss.get("route") == "Nhật ký & khôi phục":
+            audit_panel(base)
         return ss.changes
     except Conflict:
         st.warning("Thiết bị khác vừa lưu. Thay đổi của anh vẫn còn trong phiên.")
