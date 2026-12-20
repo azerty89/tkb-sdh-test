@@ -85,7 +85,7 @@ def public_id():
     return base64.b64encode(server_key().public_key().public_bytes_raw()).decode()
 
 
-def signed_calendar(expected=None, body=None, verify=False):
+def signed_calendar(expected=None, body=None, verify=False, history=None):
     import json, time, base64
     from urllib.request import Request, build_opener, HTTPRedirectHandler
     from urllib.error import HTTPError
@@ -97,12 +97,16 @@ def signed_calendar(expected=None, body=None, verify=False):
     try:
         payload = json.dumps(dict(scope="tkb-calendar-v1", source=SOURCE,
             ts=int(time.time()), nonce=uuid4().hex, expected=expected,
-            body=body, verify=verify), ensure_ascii=False).encode()
+            body=body, verify=verify, history=history), ensure_ascii=False).encode()
         sig = base64.b64encode(server_key().sign(payload)).decode()
         req = Request(ENDPOINT, data=payload, headers={
             "Content-Type":"application/json", "X-TKB-Signature":sig})
         with build_opener(NoRedirect).open(req, timeout=12) as response:
             result = json.loads(response.read(3500000))
+        if history == "list":
+            return result["items"]
+        if history and result["rev"] != history:
+            raise ValueError
         if verify and result["sessions"] != json.loads(Path(__file__).with_name("demo32.json").read_text()):
             raise ValueError
         raw = result["body"]
@@ -196,6 +200,33 @@ def watch_calendar(source, displayed, started):
         st.rerun()
 
 
+def archive_panel(base, rev):
+    ss = st.session_state
+    if ss.get("role") != "Giáo vụ":
+        return
+    st.subheader("Lịch sử trên Supabase")
+    st.caption("Tự lưu mỗi lần ghi lịch chung · 100 bản gần nhất · Giờ Việt Nam")
+    try:
+        items = signed_calendar(history="list")
+        labels = {i["rev"]: i["stamp"] + " · " + i["rev"][:8] +
+                  (" · Đang dùng" if i["rev"] == rev else "") for i in items}
+        if not labels:
+            st.info("Chưa có bản lưu trên Supabase.")
+            return
+        selected = st.selectbox("Bản lưu chung", list(labels), format_func=labels.get)
+        if st.button("Xem trước bản trên Supabase"):
+            _, snapshot = signed_calendar(history=selected)
+            versions.decode(snapshot, base)
+            ss.restore_input = snapshot
+            ss.archive_selection = selected
+        if ss.get("archive_selection") and ss.get("restore_input"):
+            st.caption("Đã yêu cầu xem bản " + ss.archive_selection[:8] +
+                       ". Đối chiếu bên dưới. Khôi phục chỉ thay lịch trên máy này. "
+                       "Chọn Lưu lên lịch chung để tạo phiên bản mới cho mọi thiết bị.")
+    except (OSError, KeyError, TypeError, ValueError, IndexError, OverflowError, RecursionError):
+        st.warning("Chưa đọc được lịch sử Supabase. Lịch đang xem được giữ nguyên.")
+
+
 def panel(base, admin):
     ss = st.session_state
     source = versions.stamp(base)
@@ -278,6 +309,8 @@ def panel(base, admin):
                     ss.clear()
                     ss.role = role
                     st.rerun()
+        if auto and ss.get("route") == "Phiên bản lịch":
+            archive_panel(base, rev)
         return ss.changes
     except Conflict:
         st.warning("Thiết bị khác vừa lưu. Thay đổi của anh vẫn còn trong phiên.")
