@@ -112,7 +112,10 @@ if shared_schedule.use_bridge():
     import versions
     try:
         if "display_directory" not in ss:
-            ss.display_directory=shared_schedule.signed_calendar(history="directory")
+            try:
+                ss.display_directory=shared_schedule.signed_calendar(history="directory")
+            except shared_schedule.SyncError:
+                ss.display_directory=shared_schedule.signed_calendar(history="directory")
         rows=versions.named_rows(rows,ss.display_directory)
     except (OSError,KeyError,ValueError,TypeError,AttributeError) as exc:
         st.error("Chưa tải được danh mục tên. Lịch không bị thay đổi.")
@@ -124,7 +127,7 @@ if shared_schedule.use_bridge():
             ss.pop("display_directory",None)
             st.rerun()
         st.stop()
-    with st.expander("Ghi chú về tên giảng viên và địa điểm"):
+    with st.sidebar.expander("Ghi chú về tên và địa điểm"):
         st.write("Hai vị trí giảng dạy tại bệnh viện chỉ có tên đơn vị. Ký hiệu TT và BV HN được giữ theo bảng phân công.")
         st.write("Các buổi dưới đây dùng phòng TT lớn theo bảng phân công. Bài 8 chia hai phòng theo thứ tự tổ trong lịch dựng lại, tổ 1 phòng lớn và tổ 2 phòng nhỏ.")
         for code,n,g in ss.display_directory["ambiguous"]:
@@ -191,27 +194,18 @@ export default function({parentElement,data,setTriggerValue}) {
                 ss.restore_input=result.pick
                 ss.preview_latest=True
                 st.rerun()
-        def open_versions():
-            ss.route="Phiên bản lịch"
-        st.button("Phiên bản lịch",on_click=open_versions)
-        def open_catalog():
-            ss.route="Danh mục & nhập Excel"
-        st.button("Danh mục & nhập Excel",on_click=open_catalog)
-        def open_planner():
-            ss.route="Xếp lại lịch"
-        st.button("Xếp lại lịch",on_click=open_planner)
-        def open_rules():
-            ss.route="Quy tắc xếp lịch"
-        st.button("Quy tắc xếp lịch",on_click=open_rules)
-        def open_editor():
-            ss.route="Điều chỉnh lịch"
-        st.button("Xem bản nháp" if "calendar_draft" in ss else "Đổi ngày hoặc ca",on_click=open_editor)
-        def open_assignments():
-            ss.route="Phân công giảng dạy"
-        st.button("Phân công giảng dạy",on_click=open_assignments)
-        def open_reports():
-            ss.route="Báo cáo & xuất lịch"
-        st.button("Báo cáo & xuất lịch",on_click=open_reports)
+        def navigate(target):
+            ss.route=target
+            ss.full_term_view=False
+        with st.container(horizontal=True, gap="small"):
+            target="Lịch giảng" if page=="Tổng quan" else "Tổng quan"
+            st.button(target,on_click=navigate,args=(target,),type="primary")
+            st.button("Xem bản nháp" if "calendar_draft" in ss else "Đổi ngày hoặc ca",
+                      on_click=navigate,args=("Điều chỉnh lịch",))
+            with st.popover("Thêm"):
+                for target in pages[2:]:
+                    if target!="Điều chỉnh lịch":
+                        st.button(target,on_click=navigate,args=(target,),width="stretch")
         if ss.changes:
             st.caption(f"{len(ss.changes)} thay đổi lịch trong phiên TEST")
     if st.toggle("Toàn bộ 32 lịch · Xem cả kỳ",key="full_term_view"):
@@ -223,7 +217,15 @@ if page=="Lịch giảng":
     a,b,c=st.columns(3)
     a.metric("Mã lịch",len({r.schedule_id for r in rows}))
     b.metric("Dòng lịch theo tổ",len(rows))
+    from synthetic import live_conflicts
+    conflicts=live_conflicts(rows)
     c.metric("Trùng GV hoặc phòng",len(conflicts))
+    if conflicts:
+        with st.expander("Xem các buổi trùng lịch"):
+            st.dataframe([{"Ngày":x.session_date,"Ca":x.shift+" / "+y.shift,
+                "Trùng":getattr(x,k),"Buổi thứ nhất":f"{x.subject} · Bài {x.stt} · Tổ {x.group_label}",
+                "Buổi thứ hai":f"{y.subject} · Bài {y.stt} · Tổ {y.group_label}"} for x,y,k in conflicts],
+                hide_index=True,width="stretch")
     ui.calendar_view(rows,ss.clock.date() if admin and "clock" in ss else datetime(2027,3,15).date())
     for msg in notes:
         st.warning(msg)
@@ -283,6 +285,10 @@ if "sim" not in ss:
     ss.clock=datetime(2027,3,15,8,30)
 state=ss.sim
 tasks=state["tasks"]
+course_labels={r.schedule_id:f"{r.subject} · {r.cohort}" for r in rows}
+for task_id, task in tasks.items():
+    if task_id in course_labels:
+        task["title"]="Hồ sơ · "+course_labels[task_id]
 labels={"pending":"Chờ duyệt","sent":"Chờ phản hồi","received":"Đã nhận, chờ kiểm tra",
         "revision":"Cần bổ sung","bounced":"Lỗi địa chỉ","approved":"Hoàn thành","done":"Hoàn thành"}
 st.title(page)
@@ -314,10 +320,11 @@ b.metric("Chờ phản hồi",sum(t["status"]=="sent" for t in tasks.values()))
 c.metric("Lượt nhắc",sum(t.get("reminders",0) for t in tasks.values()))
 st.subheader("Thử một chuỗi nhắc việc")
 st.caption("Duyệt một thư, chuyển ngày rồi giả lập thư trả lời. Sau khi nhận đủ, chuyển ngày để kiểm tra hệ thống dừng nhắc.")
-code=st.selectbox("Mã nhiệm vụ",list(tasks))
+code=st.selectbox("Học phần cần nhắc",list(tasks),format_func=lambda k:course_labels.get(k,k)+" · "+k)
 t=tasks[code]
 with st.container(border=True):
     st.markdown("**"+t["title"]+"**")
+    st.caption("Địa chỉ mô phỏng · Không gửi thư thật")
     st.write(t["recipient"]," · Hạn ",t["due"]," · ",labels.get(t["status"],t["status"]))
     col1,col2,col3=st.columns(3)
     if col1.button("Duyệt gửi mô phỏng",disabled=t["status"]!="pending",type="primary"):
