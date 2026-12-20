@@ -19,8 +19,8 @@ def brand():
 
 
 def cards(items):
-    return ''.join(f'<div class="slot s{(int(r.schedule_id[-2:])+int(r.schedule_id[-2:])//8)%4}"><b>{r.shift} · {r.schedule_id}</b>'
-                   f'{r.subject}<small>{r.cohort} · {r.kind} · Bài {r.stt} · Tổ {r.group_label}</small><small>{r.lecturer} · {r.room}</small></div>'
+    return ''.join(f'<div class="slot s{(int(r.schedule_id[-2:])+int(r.schedule_id[-2:])//8)%4}"><b>{escape(r.shift)} · {escape(r.subject)}</b>'
+                   f'<small>{escape(r.cohort)} · {r.kind} · Bài {r.stt} · Tổ {r.group_label}</small><small>{escape(r.lecturer)} · {escape(r.room)}</small></div>'
                    for r in items)
 
 
@@ -83,7 +83,7 @@ def calendar_view(rows,today):
     if not ss.focus_day:
         ss.focus_day=today
     mode=st.radio("Chế độ xem",["Ngày","Tuần","Tháng","Danh sách"],index=1,horizontal=True)
-    catalog={r.schedule_id:f"{r.schedule_id} · {r.subject} · {r.cohort}" for r in rows}
+    catalog={r.schedule_id:f"{r.subject} · {r.cohort} · {r.schedule_id}" for r in rows}
     with st.expander("Danh mục 32 mã lịch"):
         summary=[]
         for key in sorted(catalog):
@@ -96,10 +96,12 @@ def calendar_view(rows,today):
         ss.jump=True
     a,b=st.columns(2)
     teacher=a.selectbox("Giảng viên",["Tất cả"]+sorted({r.lecturer for r in rows if r.lecturer}),on_change=focus)
-    code=b.selectbox("Mã lịch · Học phần · Lớp",["Tất cả"]+sorted(catalog),format_func=lambda k:catalog.get(k,k),on_change=focus)
-    items=[r for r in rows if teacher in ("Tất cả",r.lecturer) and code in ("Tất cả",r.schedule_id)]
+    code=b.selectbox("Học phần · Lớp · Mã lịch",["Tất cả"]+sorted(catalog),format_func=lambda k:catalog.get(k,k),on_change=focus)
+    room=st.selectbox("Phòng học hoặc địa điểm",["Tất cả"]+sorted({r.room for r in rows if r.room}),on_change=focus)
+    items=[r for r in rows if teacher in ("Tất cả",r.lecturer) and code in ("Tất cả",r.schedule_id)
+           and room in ("Tất cả",r.room)]
     if ss.pop("jump",False):
-        ss.focus_day=items[0].session_date if items and (teacher!="Tất cả" or code!="Tất cả") else today
+        ss.focus_day=items[0].session_date if items and (teacher!="Tất cả" or code!="Tất cả" or room!="Tất cả") else today
     if not items:
         st.info("Không có lịch phù hợp. Thử đặt một bộ lọc về Tất cả.")
         return
@@ -164,7 +166,7 @@ def full_term(rows):
     from io import StringIO
     st.subheader("Toàn bộ 32 lịch")
     st.caption("08/03 – 18/11/2027 · Lịch TEST dùng ngày mô phỏng.")
-    catalog={r.schedule_id:f"{r.schedule_id} · {r.subject} · {r.cohort}" for r in rows}
+    catalog={r.schedule_id:f"{r.subject} · {r.cohort} · {r.schedule_id}" for r in rows}
     code=st.selectbox("Chọn mã lịch hoặc gõ tên học phần",["Tất cả"]+sorted(catalog),
                       key="term_code_"+st.session_state.role,format_func=lambda k:catalog.get(k,"Tất cả 32 mã lịch"))
     selected=[r for r in rows if code=="Tất cả" or r.schedule_id==code]
