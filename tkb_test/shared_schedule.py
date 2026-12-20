@@ -104,6 +104,8 @@ def signed_calendar(expected=None, body=None, verify=False, history=None):
             "Content-Type":"application/json", "X-TKB-Signature":sig})
         with build_opener(NoRedirect).open(req, timeout=12) as response:
             result = json.loads(response.read(3500000))
+        if history == "directory":
+            return result["labels"]
         if history == "list":
             return result["items"]
         if history and result["rev"] != history:
@@ -334,7 +336,7 @@ def panel(base, admin):
         with st.container(border=True):
             st.markdown("**Đồng bộ lịch TEST · " + (rev[:8] or "Lịch gốc") + "**")
             if remote:
-                st.caption("Chỉ dữ liệu giả. Nếu kho mới trống, mở Phiên bản lịch để nhập bản JSON rồi lưu lên lịch chung.")
+                st.caption("Lịch thử nghiệm. Nếu kho mới trống, mở Phiên bản lịch để nhập bản JSON rồi lưu lên lịch chung.")
             else:
                 st.caption("Chỉ dữ liệu giả. Kho chung có thể mất khi máy chủ khởi động lại. Hãy giữ bản JSON.")
             if stale:
