@@ -24,9 +24,9 @@ def template(rows,roster):
         sheet.append((*fields(r),r.lecturer))
     sheet.freeze_panes="B2"
     sheet.auto_filter.ref=sheet.dimensions
-    valid=DataValidation(type="list",formula1='"'+",".join(roster)+'"',allow_blank=False)
+    valid=DataValidation(type="list",formula1=f"INDIRECT(\"'Giảng viên'!$A$2:$A${len(roster)+1}\")",allow_blank=False)
     valid.showErrorMessage=True
-    valid.error="Chỉ chọn mã giảng viên TEST."
+    valid.error="Chỉ chọn giảng viên TEST."
     sheet.add_data_validation(valid)
     valid.add(f"L2:L{len(rows)+1}")
     for row in sheet.iter_rows(min_row=2):
@@ -37,10 +37,10 @@ def template(rows,roster):
         part=[r for r in rows if r.schedule_id==code]
         guide.append([code,part[0].subject,part[0].cohort,len({r.stt for r in part}),len(part),sum(r.hours for r in part)])
     staff=book.create_sheet("Giảng viên")
-    staff.append(["Mã GV","Giờ trước khi sửa"])
+    staff.append(["Giảng viên","Giờ trước khi sửa"])
     for teacher in roster:
         staff.append([teacher,sum(r.hours for r in rows if r.lecturer==teacher)])
-    for tab,widths in [(sheet,[15,44,14,8,10,14,9,17,13,11,18,16]),(guide,[15,44,14,12,12,12]),(staff,[14,24])]:
+    for tab,widths in [(sheet,[15,50,40,8,10,14,9,17,13,54,46,46]),(guide,[15,50,40,12,12,12]),(staff,[48,24])]:
         for i,width in enumerate(widths,1):
             tab.column_dimensions[get_column_letter(i)].width=width
             cell=tab.cell(1,i)
@@ -92,7 +92,7 @@ def parse(raw,rows,roster):
             if v[:4]+(str(v[4]),)+v[5:-1]!=fields(r):
                 errors.append(f"Dòng {n} · Dữ liệu gốc thay đổi. Chỉ sửa cột GV mới trên mẫu mới nhất.")
             elif v[-1] not in roster:
-                errors.append(f"Dòng {n} · Chọn mã GV mới từ danh sách TEST.")
+                errors.append(f"Dòng {n} · Chọn giảng viên mới từ danh sách TEST.")
             elif v[-1]!=r.lecturer:
                 plan.append((r,r._replace(lecturer=v[-1])))
     if len(seen)!=len(rows):
@@ -120,7 +120,7 @@ def show(rows,roster):
     from rules import preview
     ss=st.session_state
     st.title("Danh mục & nhập Excel")
-    st.caption("TEST · Dùng mã giả. Xem bản sao tại Phiên bản lịch.")
+    st.caption("TEST · Lịch mô phỏng. Xem bản sao tại Phiên bản lịch.")
     if "import_notice" in ss:
         st.success(ss.pop("import_notice"))
     courses,classes,staff=st.columns(3)
