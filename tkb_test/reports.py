@@ -67,12 +67,12 @@ def excel(rows,scope):
         ws.page_setup.fitToHeight=0
     total=("Dòng","LT","TH","Seminar","Tổng giờ")
     sheet("Lịch giảng",("Mã lịch","Học phần","Lớp")+FIELDS,
-          [14,38,12,15,11,17,8,13,10,9,16,11],
+          [14,50,40,15,11,17,8,13,10,9,46,54],
           ((r.schedule_id,r.subject,r.cohort)+line(r) for r in rows))
-    sheet("Theo giảng viên",("Giảng viên","Số mã lịch")+total,[22,16,12,12,12,15,16],
+    sheet("Theo giảng viên",("Giảng viên","Số mã lịch")+total,[46,16,12,12,12,15,16],
           ((k,len({r.schedule_id for r in part}))+summary(part)
            for k,part in grouped(rows,lambda r:r.lecturer)))
-    sheet("Theo mã lịch",("Mã lịch","Học phần","Lớp")+total,[15,42,13,10,10,10,14,14],
+    sheet("Theo mã lịch",("Mã lịch","Học phần","Lớp")+total,[15,50,40,10,10,10,14,14],
           ((k,part[0].subject,part[0].cohort)+summary(part)
            for k,part in grouped(rows,lambda r:r.schedule_id)))
     out=BytesIO()
