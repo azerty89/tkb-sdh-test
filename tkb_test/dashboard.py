@@ -10,7 +10,7 @@ DAYS = ['T2','T3','T4','T5','T6','T7','CN']
 def start():
     from pathlib import Path
     st.html(Path(__file__).with_name("style.css"))
-    st.html('<div class="testline"><strong>TEST</strong>Dữ liệu giả · Không gửi thư thật · Không ghi vào hệ thống chính</div>')
+    st.html('<div class="testline"><strong>TEST</strong>Lịch mô phỏng · Không gửi thư thật · Không ghi vào hệ thống chính</div>')
 
 
 def brand():
@@ -163,7 +163,7 @@ def full_term(rows):
     import csv
     from io import StringIO
     st.subheader("Toàn bộ 32 lịch")
-    st.caption("08/03 – 18/11/2027 · Lịch TEST đã dịch ngày 26 tuần, dùng mã giả cho lớp, phòng và giảng viên.")
+    st.caption("08/03 – 18/11/2027 · Lịch TEST dùng ngày mô phỏng.")
     catalog={r.schedule_id:f"{r.schedule_id} · {r.subject} · {r.cohort}" for r in rows}
     code=st.selectbox("Chọn mã lịch hoặc gõ tên học phần",["Tất cả"]+sorted(catalog),
                       key="term_code_"+st.session_state.role,format_func=lambda k:catalog.get(k,"Tất cả 32 mã lịch"))
