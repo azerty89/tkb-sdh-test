@@ -104,6 +104,8 @@ def signed_calendar(expected=None, body=None, verify=False, history=None):
             "Content-Type":"application/json", "X-TKB-Signature":sig})
         with build_opener(NoRedirect).open(req, timeout=12) as response:
             result = json.loads(response.read(3500000))
+        if history in ("operations","ops_log") or isinstance(history,dict) and history.get("op")=="save_ops":
+            return result
         if history=="course_files":
             return result["items"]
         if isinstance(history,dict) and history.get("op")=="save_files":
