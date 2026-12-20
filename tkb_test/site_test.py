@@ -13,6 +13,7 @@ from synthetic import schedule
 
 st.set_page_config(page_title="TEST · Giáo vụ SĐH · Phiên bản",page_icon="🧪",layout="wide")
 import dashboard as ui
+import office_test_ui as office
 import changes
 ui.start()
 ss=st.session_state
@@ -48,7 +49,11 @@ def check_test_storage():
                 return status + " · Thiếu mã lịch"
             if len(named)!=540 or not all(r.lecturer and r.room and r.subject and r.cohort for r in named):
                 return status + " · Danh mục thiếu dữ liệu"
-            return status + " · Đã ghép tên 540/540"
+            try:
+                files=office.read(current)
+                return status + f" · Đã ghép tên 540/540 · {len(files)} hồ sơ"
+            except Exception:
+                return status + " · Đã ghép tên 540/540 · Chưa đọc được hồ sơ"
         except Exception as exc:
             return status + " · Lỗi danh mục " + type(exc).__name__
     except Exception as e:
@@ -64,25 +69,22 @@ keys={role:password(key) for role,key in roles.items()}
 if not all(isinstance(v,str) and len(v)>=12 for v in keys.values()) or len(set(keys.values()))!=2:
     st.error("TEST đang khóa. Cần hai mật khẩu TEST riêng biệt, tối thiểu 12 ký tự.")
     st.stop()
+accounts=office.accounts(password("TEST_STAFF"),password("TEST_LECTURERS"),keys.values())
+if ss.get("staff_id") and not any(r==ss.get("role") and n==ss.staff_id for r,n,_ in accounts):
+    ss.clear()
 if "role" not in ss:
     st.title("Giáo vụ sau đại học")
-    st.caption("Lịch mô phỏng · Bản TEST 20.12.2026")
+    st.caption("TEST · GĐ4–GĐ6 · Không gửi email thật")
     with st.form("login", clear_on_submit=True):
-        role=st.selectbox("Vai trò",list(roles))
+        role=st.selectbox("Vai trò",list(roles)+["Giảng viên"])
         value=st.text_input("Mật khẩu TEST",type="password")
         if st.form_submit_button("Đăng nhập",type="primary"):
-            # Optional individual staff passwords in Streamlit Secrets.
-            from collections.abc import Mapping
-            staff = password("TEST_STAFF") if role == "Giáo vụ" else None
-            matches = [name for name, secret in (staff.items() if isinstance(staff, Mapping) else ())
-                       if isinstance(secret,str) and len(secret)>=12 and secret not in keys.values()
-                       and isinstance(name,str) and name.strip() and len(name)<=60
-                       and hmac.compare_digest(value.encode(),secret.encode())]
-            if len(matches)==1:
-                ss.staff_id=matches[0]
+            person=office.identify(role,value,accounts)
+            if person:
+                ss.staff_id=person
                 ss.role=role
                 st.rerun()
-            elif hmac.compare_digest(value.encode(),keys[role].encode()):
+            elif role in keys and hmac.compare_digest(value.encode(),keys[role].encode()):
                 ss.role=role
                 st.rerun()
             else:
@@ -132,11 +134,12 @@ if shared_schedule.use_bridge():
             ss.pop("display_directory",None)
             st.rerun()
         st.stop()
-    with st.sidebar.expander("Ghi chú về tên và địa điểm"):
-        st.write("Hai vị trí giảng dạy tại bệnh viện chỉ có tên đơn vị. Ký hiệu TT và BV HN được giữ theo bảng phân công.")
-        st.write("Các buổi dưới đây dùng phòng TT lớn theo bảng phân công. Bài 8 chia hai phòng theo thứ tự tổ trong lịch dựng lại, tổ 1 phòng lớn và tổ 2 phòng nhỏ.")
-        for code,n,g in ss.display_directory["ambiguous"]:
-            st.text(f"{code} · {ss.display_directory['courses'][code][0]} · Bài {n} · Tổ {g}")
+    if ss.role!="Giảng viên":
+        with st.sidebar.expander("Ghi chú về tên và địa điểm"):
+            st.write("Hai vị trí giảng dạy tại bệnh viện chỉ có tên đơn vị. Ký hiệu TT và BV HN được giữ theo bảng phân công.")
+            st.write("Các buổi dưới đây dùng phòng TT lớn theo bảng phân công. Bài 8 chia hai phòng theo thứ tự tổ trong lịch dựng lại, tổ 1 phòng lớn và tổ 2 phòng nhỏ.")
+            for code,n,g in ss.display_directory["ambiguous"]:
+                st.text(f"{code} · {ss.display_directory['courses'][code][0]} · Bài {n} · Tổ {g}")
 if admin:
     import versions
     base=rows
@@ -151,12 +154,16 @@ import shared_schedule
 history=shared_schedule.panel(rows,admin)
 if history:
     rows=changes.apply_history(rows,history)
+if ss.role=="Giảng viên":
+    teacher=ss.get("display_directory",{}).get("staff",{}).get(ss.staff_id,ss.staff_id)
+    office.teacher_view(rows,teacher)
+    st.stop()
 with st.sidebar:
     ui.brand()
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
     pages=["Lịch giảng"]
     if admin:
-        pages=["Tổng quan",*pages,"Phiên bản lịch","Danh mục & nhập Excel","Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
+        pages=["Tổng quan",*pages,"Phiên bản lịch","Danh mục & nhập Excel","Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Giảng viên & quyền","Hồ sơ học phần","Hàng đợi nhắc việc","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
     if admin and ss.pop("preview_latest",False):
         ss.route="Phiên bản lịch"
     page=st.radio("Điều hướng",pages,key="route")
@@ -296,6 +303,21 @@ for task_id, task in tasks.items():
         task["title"]="Hồ sơ · "+course_labels[task_id]
 labels={"pending":"Chờ duyệt","sent":"Chờ phản hồi","received":"Đã nhận, chờ kiểm tra",
         "revision":"Cần bổ sung","bounced":"Lỗi địa chỉ","approved":"Hoàn thành","done":"Hoàn thành"}
+if page=="Giảng viên & quyền":
+    office.directory(rows,base,accounts,not ss.get("staff_id"))
+    st.stop()
+if page in ("Hồ sơ học phần","Hàng đợi nhắc việc"):
+    try:
+        records=office.read(rows)
+        view=office.files if page=="Hồ sơ học phần" else office.queue
+        view(rows,course_labels,ss.clock.date(),records)
+    except shared_schedule.Conflict:
+        st.warning("Hồ sơ đã thay đổi trên thiết bị khác. Tải lại để đối chiếu trước khi sửa.")
+    except (OSError,TypeError,ValueError,KeyError):
+        st.error("Chưa xác minh được hồ sơ. Kiểm tra lại trước khi lưu tiếp.")
+    if st.button("Tải lại hồ sơ"):
+        st.rerun()
+    st.stop()
 st.title(page)
 st.caption("Đồng hồ mô phỏng · "+ss.clock.strftime("%d/%m/%Y %H:%M")+" · Giờ Việt Nam")
 ss.setdefault("jobs",[])
