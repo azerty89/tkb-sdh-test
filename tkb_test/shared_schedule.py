@@ -191,7 +191,7 @@ def viewing(ss):
 @st.fragment(run_every=30)
 def watch_calendar(source, displayed, started):
     from time import monotonic
-    st.caption("Tự kiểm tra lịch chung mỗi 30 giây khi đang xem.")
+
     if monotonic() - started < 2:
         return
     try:
@@ -297,7 +297,7 @@ def panel(base, admin):
             from time import monotonic
             watch_calendar(source, rev, monotonic())
         if admin:
-            st.caption("Kho TEST · PostgreSQL / Supabase" if remote else "Kho TEST · SQLite tạm thời")
+            st.sidebar.caption("Supabase · Lịch chung" if remote else "SQLite · Lưu tạm")
             if remote and source != SOURCE:
                 with st.popover("Xem Host kết nối"):
                     show_host()
@@ -333,10 +333,13 @@ def panel(base, admin):
         stale = ss.shared_rev != rev
         dirty = current != (raw or original)
         draft = bool(ss.get("calendar_draft"))
-        with st.container(border=True):
+        clean = auto and not stale and not dirty and not draft
+        label = "Đã khớp lịch chung · "+rev[:8]+(" · 30 giây" if viewing(ss) else "")
+        with (st.expander(label) if clean else st.container(border=True)):
             st.markdown("**Đồng bộ lịch TEST · " + (rev[:8] or "Lịch gốc") + "**")
             if remote:
-                st.caption("Lịch thử nghiệm. Nếu kho mới trống, mở Phiên bản lịch để nhập bản JSON rồi lưu lên lịch chung.")
+                if viewing(ss):
+                    st.caption("Tự kiểm tra mỗi 30 giây. Lịch mới chỉ được nhận khi không có thay đổi dở.")
             else:
                 st.caption("Chỉ dữ liệu giả. Kho chung có thể mất khi máy chủ khởi động lại. Hãy giữ bản JSON.")
             if stale:
