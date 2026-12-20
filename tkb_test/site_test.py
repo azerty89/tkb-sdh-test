@@ -40,7 +40,12 @@ def check_test_storage():
         try:
             directory = shared.signed_calendar(history="directory")
             named = versions.named_rows(base,directory)
-            versions.decode(raw,named)
+            state=versions.decode(raw,named)
+            from synthetic import live_conflicts
+            current=changes.apply_history(named,state["changes"])
+            live_conflicts(current)
+            if len({r.schedule_id for r in current}) != 32:
+                return status + " · Thiếu mã lịch"
             if len(named)!=540 or not all(r.lecturer and r.room and r.subject and r.cohort for r in named):
                 return status + " · Danh mục thiếu dữ liệu"
             return status + " · Đã ghép tên 540/540"
@@ -49,7 +54,7 @@ def check_test_storage():
     except Exception as e:
         try:
             code = str(e) if isinstance(e, shared.SyncError) else "TEST"
-            return code + " · Chờ kết nối · Khóa công khai " + shared.public_id()
+            return code + " · Chờ kết nối"
         except Exception:
             return "TEST · Chưa khởi tạo được khóa máy chủ"
 
@@ -61,7 +66,7 @@ if not all(isinstance(v,str) and len(v)>=12 for v in keys.values()) or len(set(k
     st.stop()
 if "role" not in ss:
     st.title("Giáo vụ sau đại học")
-    st.caption("Môi trường thực hành • Lịch mô phỏng")
+    st.caption("Lịch mô phỏng · Bản TEST 20.12.2026")
     with st.form("login", clear_on_submit=True):
         role=st.selectbox("Vai trò",list(roles))
         value=st.text_input("Mật khẩu TEST",type="password")
