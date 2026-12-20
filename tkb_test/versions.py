@@ -23,9 +23,14 @@ def named_rows(rows, directory):
     result.labels = labels
     result.codes = {v:k for k,v in labels.items()}
     require(len(result.codes)==len(labels))
+    # Workbook: shared lessons use the large room. For lesson 8 the
+    # first group uses the large room, while group 2 retains the small one.
+    large_room = {("TEST-23",12,"Chung"), ("TEST-24",1,"Chung"),
+                  ("TEST-24",2,"Chung"), ("TEST-24",8,"1")}
     for r in rows:
+        room = "P11" if r.room == "P04" and identity(r) in large_room else r.room
         subject, cohort = courses[r.schedule_id]
-        result.append(r._replace(lecturer=staff[r.lecturer],room=rooms[r.room],
+        result.append(r._replace(lecturer=staff[r.lecturer],room=rooms[room],
                                  subject=subject,cohort=cohort))
     return result
 
