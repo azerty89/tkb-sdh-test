@@ -11,16 +11,39 @@ from availability import ALL
 MAX=500000
 
 
+class NamedRows(list):
+    """Display labels in memory, stable identifiers in saved snapshots."""
+
+
+def named_rows(rows, directory):
+    staff, rooms, courses = (directory[k] for k in ("staff","rooms","courses"))
+    labels = dict(staff, **rooms)
+    result = NamedRows()
+    result.source = stamp(rows)
+    result.labels = labels
+    result.codes = {v:k for k,v in labels.items()}
+    require(len(result.codes)==len(labels))
+    for r in rows:
+        subject, cohort = courses[r.schedule_id]
+        result.append(r._replace(lecturer=staff[r.lecturer],room=rooms[r.room],
+                                 subject=subject,cohort=cohort))
+    return result
+
+
 def stamp(rows):
+    if isinstance(rows,NamedRows):
+        return rows.source
     return sha256(repr(rows).encode()).hexdigest()[:16]
 
 
 def encode(base,history,sizes,busy,locks,policy):
-    edits=[[*identity(old),new.session_date.isoformat(),new.shift,new.lecturer] for old,new in history]
+    codes=getattr(base,"codes",{})
+    def code(value): return codes.get(value,value)
+    edits=[[*identity(old),new.session_date.isoformat(),new.shift,code(new.lecturer)] for old,new in history]
     return json.dumps(["TEST-SDH-1",stamp(base),edits,sorted(sizes.items()),
-        [(t,d.isoformat(),s) for t,d,s in sorted(busy)],sorted(locks),
+        sorted((code(t),d.isoformat(),s) for t,d,s in busy),sorted(locks),
         [(k,a,b,d.isoformat() if d else None) for k,(a,b,d) in sorted(policy["courses"].items())],
-        [(a,b,n,l) for (a,b),(n,l) in sorted(policy["routes"].items())]],
+        sorted((code(a),code(b),n,l) for (a,b),(n,l) in policy["routes"].items())],
         ensure_ascii=False,separators=(",",":"))
 
 
@@ -41,6 +64,10 @@ def decode(raw,base):
     require(type(obj) is list and len(obj)==8 and all(type(v) is list for v in obj[2:]))
     version,source,edits,batches,blocks,keys,courses,routes=obj
     require(version=="TEST-SDH-1" and source==stamp(base) and len(edits)<=5000)
+    if isinstance(base,NamedRows):
+        edits=[(k,n,g,d,s,base.labels[t]) for k,n,g,d,s,t in edits]
+        blocks=[(base.labels[t],d,s) for t,d,s in blocks]
+        routes=[(base.labels[a],base.labels[b],n,l) for a,b,n,l in routes]
     index={identity(r):r for r in base}
     teachers={r.lecturer for r in base}
     rooms={r.room for r in base}
