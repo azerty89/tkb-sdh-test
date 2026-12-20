@@ -52,7 +52,7 @@ if not all(isinstance(v,str) and len(v)>=12 for v in keys.values()) or len(set(k
     st.stop()
 if "role" not in ss:
     st.title("Giáo vụ sau đại học")
-    st.caption("Môi trường thực hành • Dữ liệu giả")
+    st.caption("Môi trường thực hành • Lịch mô phỏng")
     with st.form("login", clear_on_submit=True):
         role=st.selectbox("Vai trò",list(roles))
         value=st.text_input("Mật khẩu TEST",type="password")
@@ -98,6 +98,24 @@ if "role" not in ss:
 rows,notes,conflicts=schedule()
 
 admin=ss.role=="Giáo vụ"
+import shared_schedule
+if shared_schedule.use_bridge():
+    import versions
+    try:
+        if "display_directory" not in ss:
+            ss.display_directory=shared_schedule.signed_calendar(history="directory")
+        rows=versions.named_rows(rows,ss.display_directory)
+    except (OSError,KeyError,ValueError,TypeError):
+        st.error("Chưa tải được danh mục tên. Lịch không bị thay đổi.")
+        if st.button("Tải lại danh mục"):
+            ss.pop("display_directory",None)
+            st.rerun()
+        st.stop()
+    with st.expander("Ghi chú về tên giảng viên và địa điểm"):
+        st.write("Hai vị trí giảng dạy tại bệnh viện chỉ có tên đơn vị. Ký hiệu TT và BV HN được giữ theo bảng phân công.")
+        st.write("Cần xác nhận phòng TT lớn hay nhỏ cho các buổi sau. Lịch đang dùng phòng theo mã TEST.")
+        for code,n,g in ss.display_directory["ambiguous"]:
+            st.text(f"{code} · {ss.display_directory['courses'][code][0]} · Bài {n} · Tổ {g}")
 if admin:
     import versions
     base=rows
@@ -188,7 +206,7 @@ export default function({parentElement,data,setTriggerValue}) {
         st.stop()
 if page=="Lịch giảng":
     st.title(page)
-    st.caption("32 mã lịch · 14 tên học phần · 447 bài · 1.344 giờ theo tổ · Ngày đã dịch 26 tuần, mã lớp, phòng và giảng viên giả.")
+    st.caption("32 lịch · Ngày học mô phỏng · Chỉ sử dụng nội bộ.")
     a,b,c=st.columns(3)
     a.metric("Mã lịch",len({r.schedule_id for r in rows}))
     b.metric("Dòng lịch theo tổ",len(rows))
