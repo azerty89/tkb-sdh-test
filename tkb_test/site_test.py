@@ -14,6 +14,7 @@ from synthetic import schedule
 st.set_page_config(page_title="TEST · Giáo vụ SĐH · Phiên bản",page_icon="🧪",layout="wide")
 import dashboard as ui
 import office_test_ui as office
+import academic_test as academic
 import changes
 ui.start()
 ss=st.session_state
@@ -51,9 +52,18 @@ def check_test_storage():
                 return status + " · Danh mục thiếu dữ liệu"
             try:
                 files=office.read(current)
-                return status + f" · Đã ghép tên 540/540 · {len(files)} hồ sơ"
             except Exception:
                 return status + " · Đã ghép tên 540/540 · Chưa đọc được hồ sơ"
+            try:
+                ops=academic.load()
+                if sum(x["Buổi theo tổ"] for x in academic.workload(current))!=len(current):
+                    raise ValueError
+                if not hasattr(office,"queue"):
+                    raise ValueError
+                assert len(academic.progress(current,files,{k:k for k in files},ops["items"],datetime(2027,3,15).date()))==32
+                return status + f" · Đã ghép tên 540/540 · {len(files)} hồ sơ · Điều hành sẵn sàng"
+            except Exception:
+                return status + " · Đã ghép tên 540/540 · Chưa xác minh được điều hành"
         except Exception as exc:
             return status + " · Lỗi danh mục " + type(exc).__name__
     except Exception as e:
@@ -74,7 +84,7 @@ if ss.get("staff_id") and not any(r==ss.get("role") and n==ss.staff_id for r,n,_
     ss.clear()
 if "role" not in ss:
     st.title("Giáo vụ sau đại học")
-    st.caption("TEST · GĐ4–GĐ6 · Không gửi email thật")
+    st.caption("TEST · GĐ4–GĐ10 · Không gửi email thật")
     with st.form("login", clear_on_submit=True):
         role=st.selectbox("Vai trò",list(roles)+["Giảng viên"])
         value=st.text_input("Mật khẩu TEST",type="password")
@@ -163,7 +173,7 @@ with st.sidebar:
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
     pages=["Lịch giảng"]
     if admin:
-        pages=["Tổng quan",*pages,"Phiên bản lịch","Danh mục & nhập Excel","Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Giảng viên & quyền","Hồ sơ học phần","Hàng đợi nhắc việc","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
+        pages=["Tổng quan",*pages,*academic.PAGES,"Phiên bản lịch","Danh mục & nhập Excel","Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Giảng viên & quyền","Hồ sơ học phần","Hàng đợi nhắc việc","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
     if admin and ss.pop("preview_latest",False):
         ss.route="Phiên bản lịch"
     page=st.radio("Điều hướng",pages,key="route")
@@ -303,6 +313,15 @@ for task_id, task in tasks.items():
         task["title"]="Hồ sơ · "+course_labels[task_id]
 labels={"pending":"Chờ duyệt","sent":"Chờ phản hồi","received":"Đã nhận, chờ kiểm tra",
         "revision":"Cần bổ sung","bounced":"Lỗi địa chỉ","approved":"Hoàn thành","done":"Hoàn thành"}
+if admin and page in academic.PAGES:
+    try:
+        academic.render(page,rows,course_labels,ss.clock.date(),office.read(rows) if page==academic.PAGES[0] else {},base)
+    except shared_schedule.Conflict:
+        st.warning("Có cập nhật mới. Tải lại trước khi lưu.")
+    except (OSError,ValueError,KeyError,TypeError):
+        st.error("Không thể xác nhận dữ liệu giáo vụ. Hãy tải lại.")
+    if st.button("Tải lại dữ liệu"):st.rerun()
+    st.stop()
 if page=="Giảng viên & quyền":
     office.directory(rows,base,accounts,not ss.get("staff_id"))
     st.stop()
