@@ -65,7 +65,11 @@ def directory(rows,base,accounts,owner):
     st.dataframe(stats,hide_index=True,width="stretch")
     name=st.selectbox("Xem phân công",names)
     import dashboard
-    dashboard.table([r for r in rows if r.lecturer==name])
+    part=[r for r in rows if r.lecturer==name]
+    if part and st.checkbox("Xem thử giao diện Giảng viên"):
+        dashboard.calendar_view(part,part[0].session_date)
+    else:
+        dashboard.table(part)
     if owner:
         with st.expander("Quản lý quyền truy cập"):
             st.write("Giáo vụ được chỉnh lịch và hồ sơ. Giảng viên chỉ xem lịch cá nhân. Người xem được xem toàn bộ lịch.")
@@ -200,24 +204,50 @@ def reminders(rows,data,today):
 def queue(rows,labels,today,data):
     ss=st.session_state
     st.title("Hàng đợi nhắc việc")
-    st.caption("Chỉ mô phỏng trong phiên. Không đọc Outlook, không gửi thư. Nhắc lịch trước 7 và 1 ngày, nhắc hồ sơ thêm vào ngày đến hạn và khi quá hạn.")
+    st.caption("Nhật ký mô phỏng dùng chung trên Supabase TEST. Không đọc Outlook, không gửi thư. Nhắc lịch trước 7 và 1 ngày, nhắc hồ sơ thêm vào ngày đến hạn và khi quá hạn.")
     day=st.date_input("Ngày chạy thử",today,format="DD/MM/YYYY")
     if not day:
         return
-    history=ss.setdefault("mock_outbox",{})
-    jobs={(day,*job):job for job in reminders(rows,data,day)}
-    available=[k for k in jobs if k not in history]
-    st.write(f"{len(available)} chờ duyệt · {len(jobs)-len(available)} đã mô phỏng trong ngày")
-    if available:
-        selected=st.selectbox("Xem trước thư",available,format_func=lambda k:f"{labels[k[1]]} · {k[2]} · {k[3]}")
-        code,person,kind,due=jobs[selected]
-        preview=f"[TEST] {labels[code]}\nKính gửi {person},\n{kind} · {due:%d/%m/%Y}.\nTrân trọng, Giáo vụ sau đại học."
-        st.text(preview)
+    import academic_test as academic
+    from hashlib import sha256
+    from copy import deepcopy
+    rec=academic.load()
+    items=deepcopy(rec["items"])
+    if ss.pop("ops_ok",False):st.success("Đã cập nhật mô phỏng.")
+    who=ss.get("staff_id") or st.text_input("Tên người cập nhật (tự khai)",max_chars=55).strip()
+    def commit():
+        if not who:st.warning("Cần tên người cập nhật.")
+        else:academic.save(rec,items,who if ss.get("staff_id") else "Tự khai · "+who)
+    def token(*args):
+        return sha256(repr(args).encode()).hexdigest()[:24]
+    history={key:(code,msg) for code,record in items.items() for key,msg in record.get("mock",{}).items()}
+    stopped={msg["ref"] for _,msg in history.values() if msg["reply"] in ("Đã phản hồi","Thư bị trả lại")}
+    jobs={}
+    for code,person,kind,due in reminders(rows,data,day):
+        doc=next((k for k,label in DOCS.items() if kind.startswith(label+" · ")),None)
+        ref=token(code,doc or (person,kind.split(" · ",1)[-1]),due,data[code]["items"][doc]["state"] if doc else 0)
+        key=token(ref,day)
+        if ref not in stopped and key not in history:
+            jobs[key]=(code,person,kind,due,ref)
+    st.write(f"{len(jobs)} chờ duyệt · {len(history)} thư mô phỏng đã ghi")
+    if jobs:
+        selected=st.selectbox("Xem trước thư",list(jobs),format_func=lambda k:labels[jobs[k][0]]+" · "+" · ".join(jobs[k][1:3]))
+        code,person,kind,due,ref=jobs[selected]
+        st.text(f"[TEST] {labels[code]}\nKính gửi {person},\n{kind} · {due:%d/%m/%Y}.\nTrân trọng, Giáo vụ sau đại học.")
         if st.button("Ghi nhận mô phỏng",type="primary"):
-            history[selected]=preview
-            st.rerun()
+            items.setdefault(code,{}).setdefault("mock",{})[selected]=dict(ref=ref,day=day.isoformat(),due=due.isoformat(),kind=kind.split(" · ")[0],reply="Chờ phản hồi")
+            commit()
     if history:
-        with st.expander("Nhật ký mô phỏng"):
-            for key,body in reversed(list(history.items())):
-                st.text(f"{key[0]:%d/%m/%Y} · {body}")
-    st.info("Để thử phản hồi và thư bị trả lại, mở Email & nhắc việc. Phản hồi giả không tự duyệt hồ sơ.")
+        st.subheader("Nhật ký mô phỏng")
+        options=sorted(history,key=lambda k:history[k][1]["day"],reverse=True)
+        def label(k):
+            code,m=history[k]
+            return f'{m["day"]} · {labels[code]} · {m["kind"]} · {m["due"]} · {k[:5]}'
+        key=st.selectbox("Thư đã ghi",options,format_func=label)
+        msg=history[key][1]
+        replies=["Chờ phản hồi","Đã phản hồi","Thư bị trả lại"]
+        reply=st.radio("Hộp thư giả lập",replies,index=replies.index(msg["reply"]),key=key+str(rec["rev"]))
+        if st.button("Cập nhật phản hồi"):
+            msg["reply"]=reply
+            commit()
+        st.caption("Đã phản hồi hoặc thư bị trả lại sẽ tạm dừng nhắc cùng việc. Giáo vụ kiểm tra và cập nhật hồ sơ riêng.")
