@@ -27,6 +27,10 @@ def schedule():
                         NAMES[SUBJECTS[code-1]-1],f"Lớp {CLASSES[code-1]:02}",units/2,
                         ("LT","TH","Seminar")[kind]))
     rows.sort(key=lambda r:(r.session_date,SHIFTS[r.shift],r.schedule_id,r.stt))
+    return rows,[],live_conflicts(rows)
+
+
+def live_conflicts(rows):
     conflicts=[]
     for a,b in combinations(rows,2):
         if a.session_date!=b.session_date:
@@ -36,4 +40,4 @@ def schedule():
             for key in ("lecturer","room"):
                 if getattr(a,key) and getattr(a,key)==getattr(b,key):
                     conflicts.append((a,b,key))
-    return rows,[],conflicts
+    return conflicts
