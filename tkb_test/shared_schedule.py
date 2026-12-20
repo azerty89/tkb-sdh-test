@@ -104,6 +104,10 @@ def signed_calendar(expected=None, body=None, verify=False, history=None):
             "Content-Type":"application/json", "X-TKB-Signature":sig})
         with build_opener(NoRedirect).open(req, timeout=12) as response:
             result = json.loads(response.read(3500000))
+        if history=="course_files":
+            return result["items"]
+        if isinstance(history,dict) and history.get("op")=="save_files":
+            return result
         if history == "directory":
             return result["labels"]
         if history == "list":
@@ -119,7 +123,7 @@ def signed_calendar(expected=None, body=None, verify=False, history=None):
             raise ValueError
         return result["rev"], raw
     except HTTPError as e:
-        if e.code == 409:
+        if e.code == 409 or (e.code==404 and isinstance(history,dict)):
             raise Conflict from None
         raise SyncError("TEST · Supabase HTTP " + str(e.code)) from None
     except Exception:
