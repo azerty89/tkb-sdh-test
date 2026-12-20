@@ -5,3 +5,5 @@ defusedxml==0.7.1
 psycopg[binary]>=3.2.10,<4
 cryptography>=46,<51
 psutil>=6.1.1,<8
+
+# Rebuild Streamlit with the G10 academic operations bridge.
