@@ -113,7 +113,7 @@ if shared_schedule.use_bridge():
         st.stop()
     with st.expander("Ghi chú về tên giảng viên và địa điểm"):
         st.write("Hai vị trí giảng dạy tại bệnh viện chỉ có tên đơn vị. Ký hiệu TT và BV HN được giữ theo bảng phân công.")
-        st.write("Cần xác nhận phòng TT lớn hay nhỏ cho các buổi sau. Lịch đang dùng phòng theo mã TEST.")
+        st.write("Các buổi dưới đây dùng phòng TT lớn theo bảng phân công. Bài 8 chia hai phòng theo thứ tự tổ trong lịch dựng lại, tổ 1 phòng lớn và tổ 2 phòng nhỏ.")
         for code,n,g in ss.display_directory["ambiguous"]:
             st.text(f"{code} · {ss.display_directory['courses'][code][0]} · Bài {n} · Tổ {g}")
 if admin:
