@@ -36,7 +36,16 @@ def check_test_storage():
         import versions
         base = schedule()[0]
         versions.decode(raw, base)
-        return "Supabase · Đã đối chiếu 32 lịch · 540 buổi · " + rev[:8]
+        status = "Supabase · Đã đối chiếu 32 lịch · 540 buổi · " + rev[:8]
+        try:
+            directory = shared.signed_calendar(history="directory")
+            named = versions.named_rows(base,directory)
+            versions.decode(raw,named)
+            if len(named)!=540 or not all(r.lecturer and r.room and r.subject and r.cohort for r in named):
+                return status + " · Danh mục thiếu dữ liệu"
+            return status + " · Đã ghép tên 540/540"
+        except Exception as exc:
+            return status + " · Lỗi danh mục " + type(exc).__name__
     except Exception as e:
         try:
             code = str(e) if isinstance(e, shared.SyncError) else "TEST"
@@ -105,8 +114,12 @@ if shared_schedule.use_bridge():
         if "display_directory" not in ss:
             ss.display_directory=shared_schedule.signed_calendar(history="directory")
         rows=versions.named_rows(rows,ss.display_directory)
-    except (OSError,KeyError,ValueError,TypeError):
+    except (OSError,KeyError,ValueError,TypeError,AttributeError) as exc:
         st.error("Chưa tải được danh mục tên. Lịch không bị thay đổi.")
+        st.caption("Lỗi danh mục · " + type(exc).__name__)
+        if st.button("Đăng xuất"):
+            ss.clear()
+            st.rerun()
         if st.button("Tải lại danh mục"):
             ss.pop("display_directory",None)
             st.rerun()
