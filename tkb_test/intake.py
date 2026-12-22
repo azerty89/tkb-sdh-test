@@ -74,6 +74,7 @@ def read(book):
     used=defaultdict(list)
     result=[]
     late=defaultdict(int)
+    eligibility={}
     inherited=total=0
     for code,info in sorted(courses.items(),key=lambda p:p[1]["start"]):
         src=code
@@ -96,6 +97,7 @@ def read(book):
         sat=options(info["sat"]) if info["sat"] else []
         floor=(start,0)
         for idx,(kind,mode,hours,pool,room) in sorted(lessons[src].items()):
+            eligibility.setdefault(code,{})[str(idx)]=pool
             count=(info["sem"] if kind=="Seminar" else info["th"]) if mode!="Học chung" else 1
             rooms=[v.strip() for v in room.split("&")]
             if len(rooms)>1 and rooms[-1].endswith(" - BMDLS"):
@@ -132,4 +134,4 @@ def read(book):
                 if not assigned:raise ValueError("Không có ca khả dụng để xếp hết bài.")
             floor=last
     if not result:raise ValueError("Không có mã đủ điều kiện tạo lịch.")
-    return sorted(result,key=lambda r:(r.session_date,SHIFTS[r.shift],r.schedule_id,r.stt)),dict(courses=courses,original=sum(map(len,lessons.values())),teachers=len(names),blocks=len(busy),lessons=total,inherited=inherited,late=dict(late))
+    return sorted(result,key=lambda r:(r.session_date,SHIFTS[r.shift],r.schedule_id,r.stt)),dict(courses=courses,pools=eligibility,blocked=[[a.isoformat(),b.isoformat(),who,ca] for a,b,who,ca in busy],original=sum(map(len,lessons.values())),teachers=len(names),blocks=len(busy),lessons=total,inherited=inherited,late=dict(late))
