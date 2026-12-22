@@ -120,8 +120,9 @@ def render(head,rows,page):
         from terms import workbook,plan_summary
         new,plan=preview(rows,head["plan"])
         if new!=rows:
-            plan_summary(plan)
-            st.download_button("Tải lịch đề xuất",workbook(new),f'De_xuat_tu_{head["rev"]}.xlsx')
+            with st.expander("Thông tin toàn kỳ"):
+                plan_summary(plan)
+            st.download_button("Tải lịch đề xuất toàn kỳ",workbook(new),f'De_xuat_tu_{head["rev"]}.xlsx')
             publish(head,new,plan,f'Xếp lại từ #{head["rev"]}')
     else:
         import course_grid
