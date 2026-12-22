@@ -14,3 +14,4 @@ psutil>=6.1.1,<8
 ortools==9.15.6755
 # G14.1 Reload calendar date navigation
 # G14.2 Reload working calendar status and preview
+# G15 Refresh Excel workspace and HUP Word reports
