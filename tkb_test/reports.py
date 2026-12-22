@@ -141,7 +141,9 @@ def show(rows,version="",plan=None):
     if st.session_state.get("calendar_draft"):
         st.warning("Đang có bản nháp. Tệp chỉ gồm lịch đã duyệt trong phiên.")
     codes={r.schedule_id:f"{r.schedule_id} · {r.subject}" for r in rows}
-    code=st.selectbox("Mã lịch và học phần",[""]+sorted(codes),format_func=lambda k:codes.get(k,"Tất cả"))
+    choices=[""]+sorted(codes)
+    current=st.session_state.get("_course") if version else None
+    code=st.selectbox("Mã lịch và học phần",choices,index=choices.index(current) if current in codes else 0,format_func=lambda k:codes.get(k,"Tất cả"))
     cohort=st.selectbox("Lớp",[""]+sorted({r.cohort for r in rows}),format_func=lambda k:k or "Tất cả")
     teacher=st.selectbox("Giảng viên",[""]+sorted({r.lecturer for r in rows}),key="report_teacher",format_func=lambda k:k or "Tất cả")
     part=select(rows,code,cohort,teacher)
