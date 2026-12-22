@@ -16,6 +16,7 @@ import dashboard as ui
 import office_test_ui as office
 import academic_test as academic
 import assistant_test as helper
+import terms
 import changes
 ui.start()
 ss=st.session_state
@@ -35,6 +36,10 @@ def check_test_storage():
     if not shared.use_bridge():
         return None
     try:
+        head=terms.call("term_head")
+        if head["origin"]:
+            active=terms.decode(head["records"])
+            return f"Supabase · Phiên bản {head['origin']} · {len({r.schedule_id for r in active})} mã lịch · {len(active)} buổi"
         rev, raw = shared.signed_calendar(verify=True)
         import versions
         base = schedule()[0]
@@ -86,7 +91,7 @@ if ss.get("staff_id") and not any(r==ss.get("role") and n==ss.staff_id for r,n,_
     ss.clear()
 if "role" not in ss:
     st.title("Giáo vụ sau đại học")
-    st.caption("TEST · GĐ4–GĐ12 · Không gửi email thật")
+    st.caption("TEST · GĐ13 · Nhập và khôi phục lịch Excel · Không gửi email thật")
     with st.form("login", clear_on_submit=True):
         role=st.selectbox("Vai trò",list(roles)+["Giảng viên"])
         value=st.text_input("Mật khẩu TEST",type="password")
@@ -121,6 +126,14 @@ if "role" not in ss:
             pass
     st.stop()
 
+
+import shared_schedule
+try:
+    term_head=terms.route()
+except (shared_schedule.Conflict,OSError,KeyError,ValueError,TypeError):
+    st.error("Chưa xác nhận được phiên bản lịch. Tải lại để kiểm tra trước khi lưu.")
+    if st.button("Tải lại phiên bản"):st.rerun()
+    st.stop()
 
 # Read the small fixture directly. Cached rows from previous releases had fewer fields.
 rows,notes,conflicts=schedule()
@@ -163,6 +176,7 @@ if admin:
     ss.setdefault("batch_sizes",{})
     ss.setdefault("changes",[])
 import shared_schedule
+ss["_legacy_ready"]=False
 history=shared_schedule.panel(rows,admin)
 if history:
     rows=changes.apply_history(rows,history)
@@ -175,7 +189,7 @@ with st.sidebar:
     st.caption("HỌC KỲ MÔ PHỎNG · 2027")
     pages=["Lịch giảng"]
     if admin:
-        pages=["Tổng quan",*pages,*helper.PAGES,*academic.PAGES,"Phiên bản lịch","Danh mục & nhập Excel","Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Giảng viên & quyền","Hồ sơ học phần","Hàng đợi nhắc việc","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
+        pages=["Tổng quan",*pages,terms.PAGE,*helper.PAGES,*academic.PAGES,"Phiên bản lịch","Danh mục & nhập Excel","Xếp lại lịch","Quy tắc xếp lịch","Phân công giảng dạy","Điều chỉnh lịch","Báo cáo & xuất lịch","Giảng viên & quyền","Hồ sơ học phần","Hàng đợi nhắc việc","Công việc","Email & nhắc việc","Kiểm tra giao ca","Xem mẫu GĐ2","Nhật ký & khôi phục"]
     if admin and ss.pop("preview_latest",False):
         ss.route="Phiên bản lịch"
     page=st.radio("Điều hướng",pages,key="route")
@@ -255,6 +269,11 @@ if page=="Lịch giảng":
         st.warning(msg)
     st.stop()
 if not admin:
+    st.stop()
+if page==terms.PAGE:
+    try:terms.manage(term_head,rows)
+    except (shared_schedule.Conflict,OSError):
+        st.warning("Chưa xác minh được phiên bản. Tải lại để kiểm tra trước khi thử lại.")
     st.stop()
 if page=="Phiên bản lịch":
     versions.show(base,rows)
