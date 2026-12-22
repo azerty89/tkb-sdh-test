@@ -172,7 +172,12 @@ def manage(head,rows):
         title=st.text_input("Tên phiên bản",value=filename.rsplit(".",1)[0][:80],max_chars=80,key="title_"+raw.hex()).strip()
         if plan:
             from travel_ui import preview
-            new,plan=preview(new,plan,upload=True)
+            if st.checkbox("Xếp lại với điều kiện tùy chỉnh trước khi nhập"):
+                baseline=plan
+                new,plan=preview(new,plan,upload=True)
+                if plan is baseline:
+                    st.info("Tạo và kiểm tra phương án trước khi áp dụng.")
+                    return
             body=json.dumps([encode(new),plan],ensure_ascii=False).encode()
             if len(body)>1000000:
                 st.error("Dữ liệu vượt 1 MB.")
@@ -239,7 +244,7 @@ def route():
     head=call("term_head") if db.use_bridge() else dict(rev=0,origin=0,label="Lịch gốc 2027")
     if ss.get("term_rev",0)!=head["rev"]:
         resume=ss.pop("_resume",None)
-        if ss.get("_drafts") and not resume:
+        if (ss.get("_drafts") or ss.get("_asdraft")) and not resume:
             st.warning("Lịch chung đã đổi phiên bản. Các sửa đổi chưa lưu trên bản cũ chưa được áp dụng.")
         keep={k:ss[k] for k in ("role","staff_id","term_notice","_future") if k in ss}
         ss.clear()
@@ -260,6 +265,7 @@ def route():
     import academic_test as academic,office_test_ui as office
     import term_tools as tt
     import planning17 as pl
+    from trip_solver import assignment as ts_assignment
     tools=[tt.EDIT,tt.ASSIGN,tt.AUTO,tt.EXPORT]
     with st.sidebar:
         ui.brand()
@@ -274,6 +280,13 @@ def route():
         if st.button("Đăng xuất"):
             ss.clear()
             st.rerun()
+    if admin:
+        navkey=f"quick_{ss.term_rev}"
+        def jump():
+            if ss.get(navkey):ss["_go17"]=ss[navkey]
+            ss[navkey]=None
+        st.selectbox("Chuyển mục nhanh",pages,index=None,placeholder="Đang ở · "+page,
+                     key=navkey,on_change=jump,label_visibility="collapsed")
     st.subheader(f'#{head["rev"]} · Lịch Excel')
     st.text(head["label"])
     st.caption(f'Đang dùng trên TEST · Nguồn #{head["origin"]} · {len(rows)} lượt hiển thị')
@@ -283,6 +296,13 @@ def route():
     if st.button("Cập nhật lịch chung"):st.rerun()
     if admin:
         st.caption("Lịch đã duyệt dùng cho điểm danh, báo cáo và nhắc việc. Phân công và phương án chỉ có hiệu lực sau khi duyệt lịch.")
+        active=head.get("plan") or {}
+        pending=[x for x in rows if ts_assignment(active,x) and ts_assignment(active,x)["main"]!=x.lecturer]
+        if pending:
+            with st.expander(f"{len(pending)} lượt có người dạy khác phân công chính"):
+                st.dataframe([{"Mã":x.schedule_id,"Bài":x.stt,"Tổ":x.group_label,"Đã duyệt":x.lecturer,
+                    "Phân công chính":ts_assignment(active,x)["main"]} for x in pending],hide_index=True)
+        if active.get("staged"):st.caption("Có kế hoạch đầu kỳ chưa duyệt · Xem trong Phân công giảng dạy.")
         if ss.get("_asdraft") and page!=tt.ASSIGN:
             st.warning("Còn phân công chưa lưu. Mở Phân công giảng dạy để lưu hoặc bỏ nháp.")
             if page in (tt.AUTO,PAGE,tt.EDIT,pl.PLAN):st.stop()
