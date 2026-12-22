@@ -41,3 +41,25 @@ class Intake(unittest.TestCase):
         wb=fixture()
         wb.worksheets[1]["H54"]="Other"
         with self.assertRaises(ValueError):intake.read(wb)
+
+    def test_three_groups_one_teacher(self):
+        wb=fixture()
+        a,b=wb.worksheets[:2]
+        a["I5"]=3
+        b["I54"]=None
+        b["G6"]="SANG+C1+C2"
+        rows,plan=intake.read(wb)
+        from trip_solver import staff_issues
+        self.assertEqual(len([x for x in rows if x.schedule_id=="A"]),3)
+        self.assertFalse(list(staff_issues(rows,plan)))
+
+    def test_route_policy(self):
+        from trip_solver import limits,save_limits,staff_issues
+        cfg={"cap":1,"minutes":80,"routes":{("A","B"):100}}
+        self.assertEqual(limits({"travel_limits":json.loads(json.dumps(save_limits(cfg)))}),cfg)
+        x=terms.Row("A",date(2027,1,4),"Sáng",1,"1","GV","P","M","L",3,"TH")
+        y=x._replace(shift="Chiều",schedule_id="B",room="Q")
+        plan={"courses":{"A":{"location":"A"},"B":{"location":"B"}}}
+        self.assertEqual([k for k,*_ in staff_issues([x,y],plan)],["Thiếu giờ đi đường"])
+        plan["travel_limits"]=save_limits(cfg)
+        self.assertEqual([k for k,*_ in staff_issues([x,y],plan)],["Quá ca/ngày"])
