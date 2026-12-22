@@ -6,6 +6,33 @@ from intake import options,overlaps
 from synthetic import SHIFTS
 
 MODES=("Tiến độ","Gom chuyến","Cân bằng")
+def limits(plan):
+    policy=(plan or {}).get("travel_limits",{})
+    return dict(cap=policy.get("cap",2),minutes=policy.get("minutes",480),
+                routes={(a,b):n for a,b,n in policy.get("routes",[])})
+
+def save_limits(cfg):
+    return dict(cap=cfg["cap"],minutes=cfg["minutes"],
+                routes=[[a,b,n] for (a,b),n in sorted(cfg["routes"].items())])
+
+def staff_issues(rows,plan):
+    cfg=limits(plan)
+    by_day=defaultdict(list)
+    staff=defaultdict(list)
+    for x in ordered(rows):
+        person=" ".join(x.lecturer.split()).casefold()
+        day=by_day[person,x.session_date]
+        day.append(x)
+        if len(day)==cfg["cap"]+1:
+            yield ("Quá ca/ngày",x,day[0])
+        for y in reversed(staff[person]):
+            if (x.session_date-y.session_date).days>3:break
+            if x.session_date==y.session_date and overlaps(x.shift,y.shift):
+                yield ("Trùng giờ",x,y)
+            elif plan and missing_time(plan,cfg,x,y):
+                yield ("Thiếu giờ đi đường",x,y)
+        staff[person].append(x)
+
 def key(x):return x.schedule_id,x.stt,x.group_label
 def stamp(x):return x.session_date.toordinal()*1440+SHIFTS[x.shift][0]
 def end(x):return x.session_date.toordinal()*1440+SHIFTS[x.shift][1]
