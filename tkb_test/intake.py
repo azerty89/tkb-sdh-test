@@ -24,7 +24,7 @@ def options(rule):
 def overlaps(a,b):
     return max(SHIFTS[a][0],SHIFTS[b][0])<min(SHIFTS[a][1],SHIFTS[b][1])
 
-def read(book):
+def read(book,prepare=False):
     if set(book.sheetnames)!=set(SHEETS):raise ValueError("Tệp cần đủ bốn trang tính phân công theo mẫu gốc.")
     a,b,c,d=[book[k] for k in SHEETS]
     def rows(sheet,start,width):
@@ -77,6 +77,8 @@ def read(book):
         if isinstance(r[11],(int,float)):courses[code]["credits"]=r[11]
         if not 1<=courses[code]["th"]<=60 or not 1<=courses[code]["sem"]<=60:raise ValueError("Dữ liệu số tổ không hợp lệ.")
     if set(lessons)-courses.keys():raise ValueError("Dữ liệu Phần B có mã không thuộc Sheet 1.")
+    if prepare:
+        return _build(courses,lessons,titles,busy,names,lambda pair:pair[1]["start"],True)
     def window(pair):
         info=pair[1]
         return (date.fromisoformat(info["end"])-date.fromisoformat(info["start"])).days
@@ -96,7 +98,7 @@ def read(book):
 class NoSlot(ValueError):
     pass
 
-def _build(courses,lessons,titles,busy,names,course_order):
+def _build(courses,lessons,titles,busy,names,course_order,prepare=False):
     from trip_solver import limits,missing_time
     schedule={"courses":courses}
     cfg=limits(schedule)
@@ -115,7 +117,7 @@ def _build(courses,lessons,titles,busy,names,course_order):
             src=courses[src]["source"]
         reason=[]
         if not lessons.get(src):reason.append("Thiếu bài hoặc mã nguồn")
-        if not info["weekday"]:reason.append("Thiếu quy tắc ca")
+        if not info["weekday"] and not prepare:reason.append("Thiếu quy tắc ca")
         if reason:
             info["reason"]=" · ".join(reason)
             continue
@@ -124,7 +126,7 @@ def _build(courses,lessons,titles,busy,names,course_order):
         total+=len(lessons[src])
         start=date.fromisoformat(info["start"])
         end=date.fromisoformat(info["end"])
-        weekday=options(info["weekday"])
+        weekday=options(info["weekday"]) if info["weekday"] else []
         sat=options(info["sat"]) if info["sat"] else []
         floor=(start,0)
         for idx,(kind,mode,hours,pool,room) in sorted(lessons[src].items()):
@@ -140,6 +142,9 @@ def _build(courses,lessons,titles,busy,names,course_order):
                     place=info["location"]+" · Chờ xác nhận phòng"
                 if place=="BV108":place="BV 108"
                 priority=pool[g%len(pool):]+pool[:g%len(pool)]
+                if prepare:
+                    result.append(Row(code,None,"",idx,str(g+1) if count>1 else "Chung",priority[0],place,info["subject"],info["cohort"],hours,kind))
+                    continue
                 key=info["cohort"].casefold()
                 assigned=False
                 for offset in range(370):
@@ -172,4 +177,4 @@ def _build(courses,lessons,titles,busy,names,course_order):
                 if not assigned:raise NoSlot("Không có ca khả dụng để xếp hết bài.")
             floor=last
     if not result:raise ValueError("Không có mã đủ điều kiện tạo lịch.")
-    return sorted(result,key=lambda r:(r.session_date,SHIFTS[r.shift],r.schedule_id,r.stt)),dict(courses=courses,roster=sorted(names),pools=eligibility,blocked=[[a.isoformat(),b.isoformat(),who,ca] for a,b,who,ca in busy],original=sum(map(len,lessons.values())),teachers=len(names),blocks=len(busy),lessons=total,inherited=inherited,late=dict(late))
+    return (result if prepare else sorted(result,key=lambda r:(r.session_date,SHIFTS[r.shift],r.schedule_id,r.stt))),dict(courses=courses,roster=sorted(names),pools=eligibility,blocked=[[a.isoformat(),b.isoformat(),who,ca] for a,b,who,ca in busy],original=sum(map(len,lessons.values())),teachers=len(names),blocks=len(busy),lessons=total,inherited=inherited,late=dict(late))

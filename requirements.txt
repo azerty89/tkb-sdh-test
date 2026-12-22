@@ -18,3 +18,4 @@ ortools==9.15.6755
 # G16 Reload course editor
 # G16.2 Reload linked assignment and schedule views
 # G16.3 Consistent timetable validation across views
+# G17 Separate lesson assignments, review and publish scheduling

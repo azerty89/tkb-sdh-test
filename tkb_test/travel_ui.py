@@ -6,70 +6,107 @@ import streamlit as st
 import trip_solver as ts
 from academic_test import table
 
-def preview(rows,plan):
-    st.subheader("Tối ưu chuyến công tác")
-    if not plan.get("pools") or "blocked" not in plan:
-        st.info("Tải lại tệp phân công 4 sheet để nhận quy tắc và danh sách giảng viên.")
-        return rows,plan
+def preview(rows,plan,future=False,upload=False):
+    import planning17 as pl
+    import academic_test
+    from copy import deepcopy
+    original_plan=plan
+    plan=deepcopy(plan)
+    no=(rows,original_plan)
+    st.subheader("Xếp lịch và tối ưu chuyến công tác")
+    items={} if future or upload else academic_test.load()["items"]
+    plan["_exams"]=pl.exam_map(items,rows)
     by={ts.key(x):x for x in rows}
     codes=sorted({x.schedule_id for x in rows})
+    def label(k):
+        c=plan["courses"][k]
+        return f'{k} · {c["subject"]} · {c["cohort"]}'
+    if future:
+        st.info("Xếp lần đầu toàn bộ kế hoạch trước khi duyệt. Có thể chỉnh quy tắc từng môn.")
+    else:
+        scope=st.radio("Phạm vi",["Một học phần","Chọn nhiều môn","Theo lớp","Theo địa phương","Toàn kỳ"],horizontal=True)
+        if scope=="Một học phần":codes=[pl.pick(rows,"auto")]
+        elif scope=="Theo địa phương":
+            places=st.multiselect("Địa phương",sorted({ts.city(plan,x) for x in rows}))
+            codes=[k for k in codes if plan["courses"][k]["location"] in places]
+        elif scope=="Theo lớp":
+            classes=st.multiselect("Lớp",sorted({x.cohort for x in rows}))
+            codes=[k for k in codes if plan["courses"][k]["cohort"] in classes]
+        elif scope=="Chọn nhiều môn":
+            codes=st.multiselect("Học phần và lớp",codes,format_func=label,placeholder="Tìm mã hoặc tên học phần")
+    if not codes:
+        st.info("Chọn phạm vi để xem ngày bắt đầu và ca học.")
+        return no
+    if not pl.settings(plan,codes,"schedule"+str(future)+str(upload),rows):return no
     sites=sorted({ts.city(plan,x) for x in rows})
     if "" in sites:
-        st.warning("Hãy bổ sung địa phương trước khi gom chuyến.")
-        return rows,plan
-    def label(k):
-        info=plan["courses"][k]
-        return f'{k} · {info["subject"]} · {info["cohort"]}'
-    scope=st.radio("Phạm vi",["Toàn kỳ","Theo địa phương","Chọn nhiều môn"],horizontal=True)
-    if scope=="Theo địa phương":
-        places=st.multiselect("Địa phương",sites)
-        codes=[k for k in codes if plan["courses"][k]["location"] in places]
-    if scope=="Chọn nhiều môn":codes=st.multiselect("Học phần và lớp",codes,format_func=label)
-    def describe(r):return f"{r.session_date:%d/%m/%Y} · {r.shift} · {r.lecturer}"
-    locked={k for k in by if k[0] not in codes}
-    locked.update(st.multiselect("Khóa thêm buổi",list(k for k in by if k not in locked),
-        format_func=lambda k:f"{describe(by[k])} · {label(k[0])} · Bài {k[1]} · {k[2]}"))
-    st.caption(f"{len(rows)-len(locked)} lượt có thể xếp lại · {len(locked)} lượt giữ nguyên. Chỉ tính chuyến trong phạm vi đã chọn. Kiểm tra xung đột trên toàn kỳ.")
-    sub=st.checkbox("Cho phép đổi giữa các giảng viên được phân công cho cùng bài",not plan.get("manual_assignment",False))
+        st.warning("Thiếu địa phương. Chọn Toàn kỳ và bổ sung địa điểm từng môn.")
+        return no
+    def describe(r):
+        if r.session_date is None:return f"Chưa xếp · {r.lecturer}"
+        return f"{r.session_date:%d/%m/%Y} · {r.shift} · {r.lecturer} · {r.room}"
+    protected={k for k,x in by.items() if pl.attendance(items,x)}
+    locked={k for k in by if k[0] not in codes}|protected
+    if not future:
+        locked.update(st.multiselect("Khóa thêm buổi",[k for k in by if k not in locked],
+            format_func=lambda k:f"{describe(by[k])} · {label(k[0])} · Bài {k[1]} · {k[2]}",placeholder="Buổi đã điểm danh tự động khóa"))
+    st.caption(f"{len(rows)-len(locked)} lượt có thể xếp · {len(locked)} giữ nguyên · {len(protected)} đã điểm danh. Đối chiếu toàn kỳ.")
+    goal=st.radio("Ưu tiên",["Tiến độ","Gom chuyến","Ngày người","Cân bằng"],index=1,horizontal=True)
+    fresh=future or st.checkbox("Xếp lại từ ngày bắt đầu",help="Bỏ mốc cũ của các buổi được phép xếp lại.")
+    sub=st.checkbox("Cho phép đổi sang giảng viên dự phòng đã phân công",False)
+    base=pl.prepare(rows,plan,locked)
+    if any(not plan["courses"][k]["weekday"] and not plan["courses"][k]["sat"] for k in codes):
+        st.error("Còn môn chưa có ca học. Chọn chỉnh riêng hoặc áp dụng chung.")
+        return no
+    prev=plan.get("trip_options",{})
     saved_limits=ts.limits(plan)
     with st.expander("Thời gian đi đường, giới hạn và chi phí"):
-        home=st.selectbox("Nơi xuất phát",sorted(set(sites+["Hà Nội"])),index=sorted(set(sites+["Hà Nội"])).index("Hà Nội"))
+        home=st.selectbox("Nơi xuất phát",sorted(set(sites+["Hà Nội"])),index=sorted(set(sites+["Hà Nội"])).index(prev["home"] if prev.get("home") in sites else "Hà Nội"))
         cap=st.number_input("Tối đa số ca mỗi người mỗi ngày",1,5,saved_limits["cap"])
-        span=st.number_input("Số ngày tối đa để tính chung một chuyến",1,30,5)
-        wait=st.number_input("Số ngày trống được nối giữa hai ngày dạy",0,7,0)
+        span=st.number_input("Số ngày tối đa để tính chung một chuyến",1,30,prev.get("span",5))
+        wait=st.number_input("Số ngày trống được nối giữa hai ngày dạy",0,7,prev.get("wait",0))
         minutes=st.number_input("Số phút tối thiểu giữa hai nơi dạy khác nhau",0,2880,saved_limits["minutes"])
         routes={}
         if st.checkbox("Đặt thời gian theo tuyến hai chiều",bool(saved_limits["routes"])):
             for a,b in combinations(sites,2):
                 routes[a,b]=st.number_input(f"{a} ↔ {b} (phút)",0,2880,saved_limits["routes"].get((a,b),minutes))
-        fare=st.number_input("Chi phí mỗi chuyến (đ)",0,100000000,0)
-        perday=st.number_input("Phụ cấp mỗi ngày đi tỉnh (đ)",0,100000000,0)
-    cfg=dict(home=home,cap=cap,span=span,wait=wait,minutes=minutes,routes=routes,fare=fare,perday=perday,sub=sub)
+        fare=st.number_input("Chi phí mỗi chuyến (đ)",0,100000000,prev.get("fare",0))
+        perday=st.number_input("Phụ cấp mỗi ngày đi tỉnh (đ)",0,100000000,prev.get("perday",0))
+    cfg=dict(fresh=fresh,home=home,cap=cap,span=span,wait=wait,minutes=minutes,routes=routes,fare=fare,perday=perday,sub=sub)
     st.caption(f"Tối đa {cap} ca/ngày · mặc định {minutes} phút đổi địa phương · gom tối đa {span} ngày/chuyến. Ngày công tác ước tính từ ngày dạy đầu đến cuối, chưa tính hành trình đi và về. Mỗi lượt theo tổ chiếm một ca. Hãy kiểm tra ghi chú tự do trong Excel.")
-    token=sha256(repr((rows,plan,cfg,sorted(locked),sorted(codes))).encode()).hexdigest()
+    token=sha256(repr((rows,base,plan,goal,cfg,sorted(locked),sorted(codes))).encode()).hexdigest()
     if st.button("Tạo phương án",disabled=len(locked)==len(rows),type="primary"):
         st.session_state.pop("pick_"+token,None)
         with st.spinner("Đang kiểm tra ca, phòng, lớp, lịch bận và ghép chuyến…"):
-            try:st.session_state.travel_result=(token,ts.solve(rows,plan,cfg,locked))
+            try:st.session_state.travel_result=(token,ts.solve(base,plan,cfg,locked))
             except ImportError:
                 st.error("Máy chủ chưa tải được OR-Tools. Lịch chung được giữ nguyên.")
-                return rows,plan
+                return no
     saved,result=st.session_state.get("travel_result",(None,None))
-    if token!=saved:return rows,plan
+    if token!=saved:
+        if saved:st.caption("Điều kiện đã đổi. Bấm Tạo phương án để tính lại.")
+        return no
     if not result:
-        st.warning("Chưa tìm được lịch phù hợp. Hãy mở rộng phạm vi hoặc kiểm tra các buổi khóa.")
-        return rows,plan
+        st.warning("Chưa xếp được theo điều kiện đã chọn. Kiểm tra hạn, ca, buổi khóa và lịch thi.")
+        issues=ts.validate(base,plan,cfg,base,locked,True)
+        for reason,n in issues.items():st.write(f"{reason} · {n}")
+        for k in codes:
+            c=plan["courses"][k]
+            if c.get("strict"):st.caption(f'{k} · Hạn bắt buộc {c["end"]}. Có thể mở thêm ca hoặc điều chỉnh hạn.')
+        
+        return no
     original="Giữ lịch đầu vào"
-    choices={original:rows,**result}
-    errors={k:ts.validate(v,plan,cfg,rows,locked) for k,v in choices.items()}
+    choices=result
+    errors={k:ts.validate(v,plan,cfg,base,locked) for k,v in choices.items()}
     def subset(v):
         return ts.ordered([x for x in v if x.schedule_id in codes])
     stats={k:ts.metrics(subset(v),plan,cfg) for k,v in choices.items()}
+    stats[original]=ts.metrics(subset(rows),plan,cfg) if not future else Counter()
     def rank(k):
         m=stats[k]
-        return (m["Vượt hạn"],m["Chuyến"],m["Ngày người đi tỉnh"],not k.startswith("Gom chuyến"))
+        return (*pl.ranking(m,goal),not k.startswith(goal),len(set(choices[k])-set(rows)))
     best=min(result,key=rank)
-    st.subheader("Kết quả gom chuyến")
+    st.subheader("Kết quả xếp lịch")
     controls=st.container()
     with controls.expander("So sánh và chọn phương án khác"):
         name=st.radio("Lịch hiển thị",[best]+[k for k in choices if k!=best],key="pick_"+token)
@@ -82,14 +119,18 @@ def preview(rows,plan):
     cols=st.columns(3)
     for col,k in zip(cols,["Chuyến","Ngày người đi tỉnh","Chuyến nhiều môn"]):
         col.metric(k,f"{stats[original][k]} → {stats[name][k]}")
+    nteacher=sum(x.lecturer!=by[ts.key(x)].lecturer for x in part)
+    st.write(f"{nteacher} lượt đổi người dạy · {stats[name]['Vượt hạn']} lượt vượt hạn trong phạm vi")
     if not changed:
-        st.info("Lịch hiển thị trùng với lịch đầu vào.")
+        st.info("Lịch trùng đầu vào. Không tìm thấy thay đổi tốt hơn trong các phương án đã thử.")
     if stats[name]["Vượt hạn"]:
         st.warning(f'{stats[name]["Vượt hạn"]} lượt vượt hạn kết thúc.')
     tt=ts.trips(part,plan,cfg)
-    for t in tt:
-        if len(t["codes"])>1:
-            st.success(f'{t["teacher"]} · {t["site"]} · {t["first"]:%d/%m/%Y} – {t["last"]:%d/%m/%Y} · '+ " + ".join(sorted(t["codes"])))
+    mixed=[t for t in tt if len(t["codes"])>1]
+    if mixed:
+        with st.expander(f"{len(mixed)} chuyến ghép nhiều học phần",expanded=len(mixed)<=2):
+            for t in mixed:
+                st.write(f'{t["teacher"]} · {t["site"]} · {t["first"]:%d/%m/%Y} – {t["last"]:%d/%m/%Y} · '+ " + ".join(sorted(t["codes"])))
     st.markdown("**Lịch sau xếp**" if name!=original else "**Lịch đầu vào**")
     def detail(x):
         course=plan["courses"][x.schedule_id]
@@ -102,6 +143,9 @@ def preview(rows,plan):
     st.dataframe([detail(x) for x in part],hide_index=True,height=min(840,42+35*len(part)))
     from terms import workbook
     st.download_button("Tải Excel phạm vi đã chọn",workbook(part),"Lich_gom_chuyen.xlsx",key="scope_"+token)
+    if st.checkbox("Chuẩn bị Word nháp theo phạm vi đã chọn",key="doc"+token):
+        from hup_form import form_bytes
+        st.download_button("Tải Word nháp",form_bytes(part,plan,"BẢN NHÁP · CHƯA DUYỆT"),"TKB_NHAP.docx",on_click="ignore")
     if errors[name]:
         st.warning("Toàn kỳ (gồm cả buổi đã khóa) · "+" · ".join(f"{k} ({v})" for k,v in errors[name].items()))
     if tt:
@@ -115,4 +159,10 @@ def preview(rows,plan):
                    for r in changed],"Thay_doi")
     if chosen!=rows:
         st.caption("Khi lưu, giới hạn ca và thời gian di chuyển sẽ áp dụng cho cả kỳ, kể cả khi điều chỉnh từng học phần.")
+    if stats[name]["Vượt hạn"] and not st.checkbox("Đã kiểm tra các lượt vượt hạn dự kiến",key="late"+token+name):
+        return no
+    plan.pop("_exams",None)
+    plan["trip_options"]=dict(home=home,span=span,wait=wait,fare=fare,perday=perday)
+    if nteacher and not st.checkbox("Đã rà soát các lượt đổi người dạy",key="teacher"+token+name):return no
+    if not changed and plan.get("courses")==original_plan.get("courses") and plan.get("trip_options")==original_plan.get("trip_options") and ts.limits(plan)==ts.limits({"travel_limits":ts.save_limits(cfg)}):return no
     return chosen,dict(plan,travel_limits=ts.save_limits(cfg),late=dict(Counter(x.schedule_id for x in chosen if ts.late(plan,x))))

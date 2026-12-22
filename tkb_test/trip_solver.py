@@ -38,17 +38,39 @@ def stamp(x):return x.session_date.toordinal()*1440+SHIFTS[x.shift][0]
 def end(x):return x.session_date.toordinal()*1440+SHIFTS[x.shift][1]
 def ordered(rows):return sorted(rows,key=lambda x:(stamp(x),key(x)))
 def city(plan,x):return plan["courses"][x.schedule_id]["location"]
-def pool(plan,x):return plan.get("pools",{}).get(x.schedule_id,{}).get(str(x.stt),[x.lecturer])
+def ident(x):return f"{x.stt}/{x.group_label}"
+
+def assignment(plan,x):
+    return plan.get("assignments",{}).get(x.schedule_id,{}).get(ident(x))
+
+def pool(plan,x):
+    item=assignment(plan,x)
+    if item:
+        return [item["main"]] if item["locked"] else list(dict.fromkeys([item["main"],*item["others"]]))
+    return plan.get("pools",{}).get(x.schedule_id,{}).get(str(x.stt),[x.lecturer])
+
+def flexible(plan,x):
+    return x.stt in plan["courses"][x.schedule_id].get("flex",[])
+
+def allowed_load(plan,x,part):
+    cap=plan["courses"][x.schedule_id].get("class_cap",5)
+    return len({z.shift for z in [*part,x] if z.cohort.casefold()==x.cohort.casefold()})<=cap
 def gap(cfg,a,b):
     return 0 if a==b else cfg["routes"].get(tuple(sorted((a,b))),cfg["minutes"])
 def missing_time(plan,cfg,x,y):
     return max(stamp(y)-end(x),stamp(x)-end(y))<gap(cfg,city(plan,x),city(plan,y))
 def free(plan,x):
     d=x.session_date.isoformat()
+    for code,exam in plan.get("_exams",{}).items():
+        if code==x.schedule_id and d>=exam["day"]:return False
+        if d==exam["day"] and overlaps(exam["shift"],x.shift) and (
+            x.room==exam["room"] or x.lecturer==exam["watch"] or x.cohort==exam["cohort"]):return False
     return not any(a<=d<=b and (who.startswith("Tất cả") or who==x.lecturer) and (ca not in SHIFTS or overlaps(ca,x.shift)) for a,b,who,ca in plan.get("blocked",[]))
 def slots(plan,x,d):
     c=plan["courses"][x.schedule_id]
     if d.isoformat()<c["start"] or d.weekday()==6:return []
+    if d.weekday() not in c.get("days",range(6)):return []
+    if c.get("strict") and d.isoformat()>c["end"]:return []
     rule=c["sat"] if d.weekday()==5 else c["weekday"]
     return options(rule) if rule else []
 def late(plan,x):return x.session_date.isoformat()>plan["courses"][x.schedule_id]["end"]
@@ -66,13 +88,17 @@ def validate(rows,plan,cfg,original,locked,ignore_fixed=False):
         old=before[key(x)]
         if key(x) in locked and old!=x:bad["Đổi buổi khóa"]+=1
         if x._replace(session_date=old.session_date,shift=old.shift,lecturer=old.lecturer)!=old:bad["Sai nội dung"]+=1
-        if x.lecturer not in pool(plan,x) or (not cfg["sub"] and old.lecturer!=x.lecturer):bad["Sai phân công"]+=1
-        if x.shift not in slots(plan,x,x.session_date) or not free(plan,x):bad["Lịch bận hoặc ca cấm"]+=1
+        fixed=ignore_fixed and key(x) in locked
+        if not fixed and (x.lecturer not in pool(plan,x) or (not cfg["sub"] and old.lecturer!=x.lecturer)):bad["Sai phân công"]+=1
+        if not fixed and (x.shift not in slots(plan,x,x.session_date) or not free(plan,x)):bad["Lịch bận hoặc ca cấm"]+=1
         for y in daily[x.session_date]:
             if overlaps(x.shift,y.shift) and room_or_class(x,y):bad["Trùng phòng hoặc lớp"]+=1
         daily[x.session_date].append(x)
         staff[x.lecturer].append(x)
-        bycourse[x.schedule_id][x.stt].append(x)
+        if not flexible(plan,x):bycourse[x.schedule_id][x.stt].append(x)
+    for day in daily.values():
+        for x in day:
+            if not (ignore_fixed and key(x) in locked) and not allowed_load(plan,x,day):bad["Quá ca của lớp"]+=1
     for group in bycourse.values():
         prev=0
         for n in sorted(group):
@@ -132,10 +158,17 @@ def seed(rows,plan,cfg,locked):
         if key(x) in locked:put(x)
     courses=defaultdict(list)
     for x in rows:courses[x.schedule_id].append(x)
-    for k,group in sorted(courses.items(),key=lambda kv:plan["courses"][kv[0]]["end"]):
+    def priority(kv):
+        info=plan["courses"][kv[0]]
+        if cfg.get("order")=="short":return (date.fromisoformat(info["end"])-date.fromisoformat(info["start"])).days
+        return info["start" if cfg.get("order")=="start" else "end"]
+    for k,group in sorted(courses.items(),key=priority):
         floor=0
         start=date.fromisoformat(plan["courses"][k]["start"])
         for n in sorted({x.stt for x in group}):
+            previous=floor
+            loose=n in plan["courses"][k].get("flex",[])
+            if loose:floor=0
             stage=[]
             for x in sorted([r for r in group if r.stt==n],key=stamp):
                 if key(x) in locked:
@@ -147,6 +180,7 @@ def seed(rows,plan,cfg,locked):
                     d=first+timedelta(days=j)
                     for s in slots(plan,x,d):
                         y=x._replace(session_date=d,shift=s)
+                        if not allowed_load(plan,y,taken[d]):continue
                         if stamp(y)<floor or any(overlaps(s,z.shift) and room_or_class(y,z) for z in taken[d]):continue
                         for t in ([x.lecturer]+[p for p in pool(plan,x) if p!=x.lecturer] if cfg["sub"] else [x.lecturer]):
                             candidate=y._replace(lecturer=t)
@@ -159,7 +193,7 @@ def seed(rows,plan,cfg,locked):
                 if not found:return None
                 put(found)
                 stage.append(found)
-            floor=max(map(end,stage))
+            floor=previous if loose else max(map(end,stage))
     return ordered(result)
 
 def assign(rows,plan,cfg,locked,mode):
@@ -174,11 +208,11 @@ def assign(rows,plan,cfg,locked,mode):
         names=pool(plan,x) if cfg["sub"] and key(x) not in locked else [x.lecturer]
         for t in names:
             y=x._replace(lecturer=t)
-            if not free(plan,y):continue
+            if key(x) not in locked and not free(plan,y):continue
             v=m.new_bool_var("")
             vs.append((v,y))
             daily[t,x.session_date].append((v,y))
-            cost.append(v*(rank*pool(plan,x).index(t)+(x.lecturer!=t)))
+            cost.append(v*(rank*names.index(t)+(x.lecturer!=t)))
             m.add_hint(v,int(t==x.lecturer))
         m.add_exactly_one([v for v,_ in vs])
         choices.append(vs)
@@ -232,8 +266,8 @@ def improve(rows,plan,cfg,locked,mode):
         bestscore=score(x,part)
         index(x,False)
         group=courses[x.schedule_id]
-        lo=max([end(z) for z in group if z.stt<x.stt] or [0])
-        hi=min([stamp(z) for z in group if z.stt>x.stt] or [10**12])
+        lo=max([end(z) for z in group if z.stt<x.stt and not flexible(plan,z) and not flexible(plan,x)] or [0])
+        hi=min([stamp(z) for z in group if z.stt>x.stt and not flexible(plan,z) and not flexible(plan,x)] or [10**12])
         days={x.session_date+timedelta(days=i) for i in range(-3,4)}
         for z in part:
             if city(plan,x)==city(plan,z):
@@ -243,6 +277,7 @@ def improve(rows,plan,cfg,locked,mode):
             if sum(z.lecturer==x.lecturer for z in byday[d])>=cfg["cap"]:continue
             for s in slots(plan,x,d):
                 y=x._replace(session_date=d,shift=s)
+                if not allowed_load(plan,y,byday[d]):continue
                 if stamp(y)<lo or end(y)>hi or not free(plan,y):continue
                 if d>max(x.session_date,date.fromisoformat(plan["courses"][x.schedule_id]["end"])):continue
                 if any(overlaps(s,z.shift) and room_or_class(y,z) for z in byday[d]):continue
@@ -253,7 +288,15 @@ def improve(rows,plan,cfg,locked,mode):
     return ordered([x for group in courses.values() for x in group])
 
 def solve(rows,plan,cfg,locked):
-    base=rows if not validate(rows,plan,cfg,rows,locked,True) else seed(rows,plan,cfg,locked)
+    base=None
+    if not cfg.get("fresh") and not validate(rows,plan,cfg,rows,locked,True):base=rows
+    if not base:
+        candidates=[]
+        for order in ("end","short","start"):
+            candidate=seed(rows,plan,dict(cfg,order=order),locked)
+            if candidate and not validate(candidate,plan,cfg,rows,locked,True):
+                candidates.append(candidate)
+        if candidates:base=min(candidates,key=lambda v:(sum(late(plan,x) for x in v),sum(stamp(x) for x in v)))
     if not base or validate(base,plan,cfg,rows,locked,True):return {}
     solutions={"Mốc so sánh":base}
     for i,name in enumerate(MODES):
