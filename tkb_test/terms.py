@@ -132,30 +132,45 @@ def manage(head,rows):
     if head.get("plan"):plan_summary(head["plan"])
     actor=st.session_state.get("staff_id") or st.text_input("Tên người thực hiện (tự khai)",max_chars=55).strip()
     editor=actor if st.session_state.get("staff_id") else "Tự khai · "+actor
-    mode=st.radio("Thao tác",["Thay toàn bộ lịch","Khôi phục lịch cũ"],horizontal=True)
+    optimize="Tối ưu lịch đang dùng"
+    modes=["Thay toàn bộ lịch","Khôi phục lịch cũ"]
+    if (head.get("plan") or {}).get("pools"):modes.insert(0,optimize)
+    mode=st.radio("Thao tác",modes,horizontal=True)
     args=dict(base=head["rev"],editor=editor)
-    if mode=="Thay toàn bộ lịch":
-        sample=[Row("HP01",date(2027,3,8),"Sáng",1,"Chung","Giảng viên A","Phòng A","Học phần mẫu","Lớp A",3,"LT")]
-        st.download_button("Tải mẫu Excel",workbook(sample),"Mau_lich_TEST.xlsx")
-        st.download_button("Xuất lịch đang xem",workbook(rows),"Lich_TEST.xlsx")
-        st.info("Chọn trực tiếp tệp Phan_cong_giang_day_dau_ky.xlsx (4 sheet). Giữ nguyên các sheet, không cần chuyển mẫu. Hệ thống tạo lịch đề xuất. Email và điện thoại không đưa vào phiên bản lịch.")
-        st.write("Nếu dùng mẫu lịch 1 sheet, mỗi dòng là một buổi theo tổ. Thay dòng mẫu, giữ tiêu đề và một trang tính. Mỗi mã ứng với một học phần và lớp. Dùng Chung nếu không chia tổ.")
-        st.caption("Ngày dd/mm/yyyy · Ca Sáng, Chiều, C1, C2 hoặc Tối · Tệp .xlsx ≤ 2 MB · Dữ liệu chuyển đổi ≤ 1 MB. Không nhập email, số điện thoại hoặc điểm.")
-        title=st.text_input("Tên phiên bản",max_chars=80,placeholder="Học kỳ 1 · 2027–2028").strip()
-        upload=st.file_uploader("Chọn lịch Excel mới",type=["xlsx"],max_upload_size=2)
-        if not upload:return
-        raw=upload.getvalue()
-        try:
-            new,plan=inspect_excel(raw)
-            if len(json.dumps([encode(new),plan],ensure_ascii=False).encode())>1000000:raise ValueError("Dữ liệu vượt 1 MB.")
-
-        except ValueError as exc:
-            st.error(str(exc) if str(exc).startswith(("Dòng","Tệp","Dùng","Tiêu đề","Không có","Dữ liệu")) else "Không đọc được tệp Excel.")
-            return
-        except Exception:
-            st.error("Không đọc được tệp .xlsx. Lịch hiện tại được giữ nguyên.")
-            return
+    if mode!="Khôi phục lịch cũ":
+        if mode==optimize:
+            new,plan=rows,head["plan"]
+            raw=str(head["rev"]).encode()
+            title=st.text_input("Tên phiên bản tối ưu",max_chars=80).strip()
+        else:
+            sample=[Row("HP01",date(2027,3,8),"Sáng",1,"Chung","Giảng viên A","Phòng A","Học phần mẫu","Lớp A",3,"LT")]
+            st.download_button("Tải mẫu Excel",workbook(sample),"Mau_lich_TEST.xlsx")
+            st.download_button("Xuất lịch đang xem",workbook(rows),"Lich_TEST.xlsx")
+            st.info("Chọn trực tiếp tệp Phan_cong_giang_day_dau_ky.xlsx (4 sheet). Giữ nguyên các sheet, không cần chuyển mẫu. Hệ thống tạo lịch đề xuất. Email và điện thoại không đưa vào phiên bản lịch.")
+            st.write("Nếu dùng mẫu lịch 1 sheet, mỗi dòng là một buổi theo tổ. Thay dòng mẫu, giữ tiêu đề và một trang tính. Mỗi mã ứng với một học phần và lớp. Dùng Chung nếu không chia tổ.")
+            st.caption("Ngày dd/mm/yyyy · Ca Sáng, Chiều, C1, C2 hoặc Tối · Tệp .xlsx ≤ 2 MB · Dữ liệu chuyển đổi ≤ 1 MB. Không nhập email, số điện thoại hoặc điểm.")
+            title=st.text_input("Tên phiên bản",max_chars=80,placeholder="Học kỳ 1 · 2027–2028").strip()
+            upload=st.file_uploader("Chọn lịch Excel mới",type=["xlsx"],max_upload_size=2)
+            if not upload:return
+            raw=upload.getvalue()
+            try:
+                new,plan=inspect_excel(raw)
+                if len(json.dumps([encode(new),plan],ensure_ascii=False).encode())>1000000:raise ValueError("Dữ liệu vượt 1 MB.")
+    
+            except ValueError as exc:
+                st.error(str(exc) if str(exc).startswith(("Dòng","Tệp","Dùng","Tiêu đề","Không có","Dữ liệu")) else "Không đọc được tệp Excel.")
+                return
+            except Exception:
+                st.error("Không đọc được tệp .xlsx. Lịch hiện tại được giữ nguyên.")
+                return
         if plan:
+            from travel_ui import preview
+            new,plan=preview(new,plan)
+            body=json.dumps([encode(new),plan],ensure_ascii=False).encode()
+            if len(body)>1000000:
+                st.error("Dữ liệu vượt 1 MB.")
+                return
+            raw+=body
             plan_summary(plan)
             st.download_button("Tải lịch đề xuất",workbook(new),"Lich_de_xuat_TEST.xlsx")
             args["plan"]=plan
@@ -166,6 +181,7 @@ def manage(head,rows):
         if warnings:
             st.warning("Có lịch trùng. Xem tối đa 100 cảnh báo và kiểm tra trước khi duyệt.")
             st.dataframe(warnings,hide_index=True)
+        if mode==optimize and new==rows:return
         if plan and not st.checkbox("Tôi đã xem danh mục chờ bổ sung và các cảnh báo của lịch đề xuất",key="review_"+sha256(raw).hexdigest()):
             return
         if not title:
