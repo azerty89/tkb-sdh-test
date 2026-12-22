@@ -69,7 +69,7 @@ def edit(rows,review_only=False):
     history=ss.changes
     if not review_only:
         st.title("Điều chỉnh lịch")
-        st.caption("Chỉ đổi ngày và ca trong phiên TEST. Xem các bản đã lưu tại Phiên bản lịch.")
+        st.caption("Duyệt thử chỉ sửa bản trong phiên. Để đồng bộ, chọn Lưu lên lịch chung ở đầu trang.")
     if "edit_notice" in ss:
         st.success(ss.pop("edit_notice"))
     draft=ss.get("calendar_draft")
@@ -90,7 +90,7 @@ def edit(rows,review_only=False):
         if st.button("Duyệt thử",type="primary",disabled=bool(errors)) and not checked(rows,old,new):
             history.append(draft)
             del ss.calendar_draft
-            ss.edit_notice="Đã cập nhật lịch TEST · "+describe(new)
+            ss.edit_notice="Đã sửa trong phiên. Chọn Lưu lên lịch chung để đồng bộ · "+describe(new)
             ss.focus_day=new.session_date
             st.rerun()
         if st.button("Bỏ nháp"):
