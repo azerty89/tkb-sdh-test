@@ -91,7 +91,9 @@ def render(head,rows,page):
     else:st.info("Lịch 1 sheet chưa có quy tắc tự xếp. Có thể sửa trực tiếp trong bảng.")
     def hm(n):return f"{n//60:02d}:{n%60:02d}"
     st.caption(" · ".join(f"{LABEL[s]} {hm(a)}–{hm(b)}" for s,(a,b) in SHIFTS.items()))
-    st.caption("Chiều trùng một phần với Ca 1 và Ca 2. Giới hạn 2 ca/người/ngày. Lịch 4 sheet tính 8 giờ giữa hai địa phương.")
+    cfg=ts.limits(plan)
+    st.caption(f'Chiều chồng giờ với Ca 1, Ca 2 và Tối. Giới hạn {cfg["cap"]} ca/người/ngày.'+
+               (f' Di chuyển mặc định {cfg["minutes"]} phút · {len(cfg["routes"])} tuyến riêng.' if plan else ''))
     st.subheader(f"{len(set(x.stt for x in part))} bài · {len(part)} lượt · {len(roster)} giảng viên trong danh mục")
     st.caption("Bấm đúp vào ngày, ca, giảng viên hoặc phòng để sửa. Có thể đổi nhiều dòng trước khi lưu. Ngày hiển thị theo thứ và ngày/tháng/năm.")
     source=ss.setdefault(key+"seed",draft.get("rows",part))
@@ -144,7 +146,7 @@ def render(head,rows,page):
     if info and (not weekday or (enabled and not sat)):return
     if info and st.button("Xếp lại học phần theo ca đã chọn",help="Đặt lại ngày và ca của toàn học phần. Giữ giảng viên, phòng và lịch học phần khác."):
         fixed=[x for x in rows if x.schedule_id!=code]
-        proposed=ts.seed(fixed+edits,plan,dict(cap=2,minutes=480,routes={},sub=False),set(map(ts.key,fixed)))
+        proposed=ts.seed(fixed+edits,plan,dict(cfg,sub=False),set(map(ts.key,fixed)))
         if not proposed:st.error("Chưa tìm được phương án. Hãy kiểm tra lại các ca.")
         else:
             by={ts.key(x):x for x in proposed}
