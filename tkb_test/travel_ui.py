@@ -29,7 +29,7 @@ def preview(rows,plan):
     locked={k for k in by if k[0] not in codes}
     locked.update(st.multiselect("Khóa thêm buổi",list(k for k in by if k not in locked),
         format_func=lambda k:f"{describe(by[k])} · {label(k[0])} · Bài {k[1]} · {k[2]}"))
-    st.caption(f"{len(rows)-len(locked)} lượt có thể xếp lại · {len(locked)} lượt giữ nguyên. So sánh tính trên toàn kỳ.")
+    st.caption(f"{len(rows)-len(locked)} lượt có thể xếp lại · {len(locked)} lượt giữ nguyên. Chỉ tính chuyến trong phạm vi đã chọn. Kiểm tra xung đột trên toàn kỳ.")
     sub=st.checkbox("Cho phép đổi giữa các giảng viên được phân công cho cùng bài",True)
     with st.expander("Thời gian đi đường, giới hạn và chi phí"):
         home=st.selectbox("Nơi xuất phát",sorted(set(sites+["Hà Nội"])),index=sorted(set(sites+["Hà Nội"])).index("Hà Nội"))
@@ -45,8 +45,9 @@ def preview(rows,plan):
         perday=st.number_input("Phụ cấp mỗi ngày đi tỉnh (đ)",0,100000000,0)
     cfg=dict(home=home,cap=cap,span=span,wait=wait,minutes=minutes,routes=routes,fare=fare,perday=perday,sub=sub)
     st.caption(f"Tối đa {cap} ca/ngày · mặc định {minutes} phút đổi địa phương · gom tối đa {span} ngày/chuyến. Ngày công tác ước tính từ ngày dạy đầu đến cuối, chưa tính hành trình đi và về. Mỗi lượt theo tổ chiếm một ca. Hãy kiểm tra ghi chú tự do trong Excel.")
-    token=sha256(repr((rows,plan,cfg,sorted(locked))).encode()).hexdigest()
+    token=sha256(repr((rows,plan,cfg,sorted(locked),sorted(codes))).encode()).hexdigest()
     if st.button("Tạo phương án",disabled=len(locked)==len(rows),type="primary"):
+        st.session_state.pop("pick_"+token,None)
         with st.spinner("Đang kiểm tra ca, phòng, lớp, lịch bận và ghép chuyến…"):
             try:st.session_state.travel_result=(token,ts.solve(rows,plan,cfg,locked))
             except ImportError:
@@ -60,20 +61,55 @@ def preview(rows,plan):
     original="Giữ lịch đầu vào"
     choices={original:rows,**result}
     errors={k:ts.validate(v,plan,cfg,rows,locked) for k,v in choices.items()}
-    table([{"Phương án":k,**ts.metrics(v,plan,cfg),"Vi phạm":sum(errors[k].values())} for k,v in choices.items()],"So_sanh_chuyen")
-    st.caption("Mốc so sánh xử lý xung đột trong phạm vi đã chọn. Hạn kết thúc là cảnh báo riêng. Dự toán bằng 0 nếu chưa nhập đơn giá. Thuật toán tìm phương án trong thời gian giới hạn.")
-    name=st.radio("Chọn lịch để xem và xuất",list(choices),key="pick_"+token)
+    def subset(v):
+        return ts.ordered([x for x in v if x.schedule_id in codes])
+    stats={k:ts.metrics(subset(v),plan,cfg) for k,v in choices.items()}
+    def rank(k):
+        m=stats[k]
+        return (m["Vượt hạn"],m["Chuyến"],m["Ngày người đi tỉnh"],not k.startswith("Gom chuyến"))
+    best=min(result,key=rank)
+    st.subheader("Kết quả gom chuyến")
+    controls=st.container()
+    with controls.expander("So sánh và chọn phương án khác"):
+        name=st.radio("Lịch hiển thị",[best]+[k for k in choices if k!=best],key="pick_"+token)
+        table([{"Phương án":k,**stats[k],"Vi phạm toàn kỳ":sum(errors[k].values())}
+               for k in choices],"So_sanh_chuyen")
     chosen=choices[name]
+    part=subset(chosen)
+    changed=[x for x in part if x!=by[ts.key(x)]]
+    st.caption(f"{name} · Bản xem trước chưa lưu · {len(codes)} học phần/lớp · {len(part)} lượt · {len(changed)} lượt đổi")
+    cols=st.columns(3)
+    for col,k in zip(cols,["Chuyến","Ngày người đi tỉnh","Chuyến nhiều môn"]):
+        col.metric(k,f"{stats[original][k]} → {stats[name][k]}")
+    if not changed:
+        st.info("Lịch hiển thị trùng với lịch đầu vào.")
+    if stats[name]["Vượt hạn"]:
+        st.warning(f'{stats[name]["Vượt hạn"]} lượt vượt hạn kết thúc.')
+    tt=ts.trips(part,plan,cfg)
+    for t in tt:
+        if len(t["codes"])>1:
+            st.success(f'{t["teacher"]} · {t["site"]} · {t["first"]:%d/%m/%Y} – {t["last"]:%d/%m/%Y} · '+ " + ".join(sorted(t["codes"])))
+    st.markdown("**Lịch sau xếp**" if name!=original else "**Lịch đầu vào**")
+    def detail(x):
+        course=plan["courses"][x.schedule_id]
+        return {"Thứ":("T2","T3","T4","T5","T6","T7","CN")[x.session_date.weekday()],
+            "Ngày":x.session_date.strftime("%d/%m/%Y"),"Ca":x.shift,"Giảng viên":x.lecturer,
+            "Mã lịch":x.schedule_id,"Bài":x.stt,"Tổ":x.group_label,
+            "Trước khi đổi":describe(by[ts.key(x)]) if x!=by[ts.key(x)] else "Giữ nguyên",
+            "Học phần":course["subject"],"Tên bài":course.get("titles",{}).get(str(x.stt),""),
+            "Phòng":x.room}
+    st.dataframe([detail(x) for x in part],hide_index=True,height=min(840,42+35*len(part)))
+    from terms import workbook
+    st.download_button("Tải Excel phạm vi đã chọn",workbook(part),"Lich_gom_chuyen.xlsx",key="scope_"+token)
     if errors[name]:
-        st.warning("Còn vi phạm trên toàn lịch · "+" · ".join(f"{k} ({v})" for k,v in errors[name].items()))
-    tt=ts.trips(chosen,plan,cfg)
-    with st.expander("Hành trình từng giảng viên",expanded=True):
-        person=st.selectbox("Lọc giảng viên",[None]+sorted({t["teacher"] for t in tt}),format_func=lambda t:t or "Tất cả")
-        table([{"Giảng viên":t["teacher"],"Nơi dạy":t["site"],"Từ":t["first"],"Đến":t["last"],
+        st.warning("Toàn kỳ (gồm cả buổi đã khóa) · "+" · ".join(f"{k} ({v})" for k,v in errors[name].items()))
+    if tt:
+        with st.expander("Hành trình từng giảng viên"):
+            table([{"Giảng viên":t["teacher"],"Nơi dạy":t["site"],"Từ":t["first"],"Đến":t["last"],
                 "Ngày":t["duration"],"Chờ":t["idle"],"Giờ giảng":t["hours"],"Học phần":" / ".join(map(label,sorted(t["codes"]))),
-                "Dự toán (đ)":fare+perday*t["duration"]} for t in tt if not person or person==t["teacher"]],"Hanh_trinh")
-    changes=[{"Môn":label(r.schedule_id),"Bài":r.stt,"Tổ":r.group_label,"Trước":describe(by[ts.key(r)]),"Sau":describe(r)}
-             for r in chosen if r!=by[ts.key(r)]]
-    if changes:
-        with st.expander(f"{len(changes)} lượt thay đổi"):table(changes,"Thay_doi")
+                "Dự toán (đ)":fare+perday*t["duration"]} for t in tt],"Hanh_trinh")
+    if changed:
+        with st.expander(f"{len(changed)} lượt thay đổi"):
+            table([{"Môn":label(r.schedule_id),"Bài":r.stt,"Tổ":r.group_label,"Trước":describe(by[ts.key(r)]),"Sau":describe(r)}
+                   for r in changed],"Thay_doi")
     return chosen,dict(plan,late=dict(Counter(x.schedule_id for x in chosen if ts.late(plan,x))))
