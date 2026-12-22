@@ -83,7 +83,9 @@ def preview(rows,plan,future=False,upload=False):
                 st.error("Máy chủ chưa tải được OR-Tools. Lịch chung được giữ nguyên.")
                 return no
     saved,result=st.session_state.get("travel_result",(None,None))
-    if token!=saved:return no
+    if token!=saved:
+        if saved:st.caption("Điều kiện đã đổi. Bấm Tạo phương án để tính lại.")
+        return no
     if not result:
         st.warning("Chưa xếp được theo điều kiện đã chọn. Kiểm tra hạn, ca, buổi khóa và lịch thi.")
         issues=ts.validate(base,plan,cfg,base,locked,True)
@@ -124,9 +126,11 @@ def preview(rows,plan,future=False,upload=False):
     if stats[name]["Vượt hạn"]:
         st.warning(f'{stats[name]["Vượt hạn"]} lượt vượt hạn kết thúc.')
     tt=ts.trips(part,plan,cfg)
-    for t in tt:
-        if len(t["codes"])>1:
-            st.success(f'{t["teacher"]} · {t["site"]} · {t["first"]:%d/%m/%Y} – {t["last"]:%d/%m/%Y} · '+ " + ".join(sorted(t["codes"])))
+    mixed=[t for t in tt if len(t["codes"])>1]
+    if mixed:
+        with st.expander(f"{len(mixed)} chuyến ghép nhiều học phần",expanded=len(mixed)<=2):
+            for t in mixed:
+                st.write(f'{t["teacher"]} · {t["site"]} · {t["first"]:%d/%m/%Y} – {t["last"]:%d/%m/%Y} · '+ " + ".join(sorted(t["codes"])))
     st.markdown("**Lịch sau xếp**" if name!=original else "**Lịch đầu vào**")
     def detail(x):
         course=plan["courses"][x.schedule_id]
@@ -139,6 +143,9 @@ def preview(rows,plan,future=False,upload=False):
     st.dataframe([detail(x) for x in part],hide_index=True,height=min(840,42+35*len(part)))
     from terms import workbook
     st.download_button("Tải Excel phạm vi đã chọn",workbook(part),"Lich_gom_chuyen.xlsx",key="scope_"+token)
+    if st.checkbox("Chuẩn bị Word nháp theo phạm vi đã chọn",key="doc"+token):
+        from hup_form import form_bytes
+        st.download_button("Tải Word nháp",form_bytes(part,plan,"BẢN NHÁP · CHƯA DUYỆT"),"TKB_NHAP.docx",on_click="ignore")
     if errors[name]:
         st.warning("Toàn kỳ (gồm cả buổi đã khóa) · "+" · ".join(f"{k} ({v})" for k,v in errors[name].items()))
     if tt:
@@ -152,6 +159,8 @@ def preview(rows,plan,future=False,upload=False):
                    for r in changed],"Thay_doi")
     if chosen!=rows:
         st.caption("Khi lưu, giới hạn ca và thời gian di chuyển sẽ áp dụng cho cả kỳ, kể cả khi điều chỉnh từng học phần.")
+    if stats[name]["Vượt hạn"] and not st.checkbox("Đã kiểm tra các lượt vượt hạn dự kiến",key="late"+token+name):
+        return no
     plan.pop("_exams",None)
     plan["trip_options"]=dict(home=home,span=span,wait=wait,fare=fare,perday=perday)
     if nteacher and not st.checkbox("Đã rà soát các lượt đổi người dạy",key="teacher"+token+name):return no
