@@ -32,3 +32,12 @@ class GridTest(TestCase):
         info['sat']=g.rule(['C1','C2'])
         self.assertEqual(g.ts.slots(plan,self.a,d),['C1','C2'])
         self.assertFalse(g.ts.slots(plan,self.a,date(2027,1,10)))
+    def test_same_teacher_two_groups(self):
+        import terms
+        a=self.a._replace(group_label="1",shift="Chiều")
+        b=a._replace(group_label="2",room="Q",lecturer="B",shift="C1")
+        for shift in ("C1","C2","Chiều","Sáng"):
+            edit=b._replace(lecturer="A",shift=shift)
+            after,_,errors=g.review([a,b],[a,b],[a,edit],{},False)
+            self.assertEqual(bool(errors),shift!="Sáng")
+            self.assertEqual(bool(list(terms.collisions(after))),shift!="Sáng")
