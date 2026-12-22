@@ -34,7 +34,7 @@ def check(rows,old,new,plan):
             if plan and ts.missing_time(plan,dict(minutes=480,routes={}),new,r):
                 errors.add("Trùng giờ hoặc thiếu thời gian di chuyển.")
         if r.session_date!=new.session_date or not overlaps(r.shift,new.shift):continue
-        if r.lecturer.casefold()==new.lecturer.casefold():errors.add("Trùng giảng viên.")
+        if r.lecturer.casefold()==new.lecturer.casefold():errors.add(f"Trùng giảng viên. {new.lecturer} đang dạy {r.schedule_id} · Bài {r.stt} · Tổ {r.group_label} · {r.session_date:%d/%m/%Y} · {r.shift}. Chọn ca không chồng giờ.")
         if r.room.casefold()==new.room.casefold():errors.add("Trùng phòng.")
         if r.cohort.casefold()==new.cohort.casefold() and ((r.schedule_id,r.stt)!=(new.schedule_id,new.stt)
                 or "chung" in (r.group_label.casefold(),new.group_label.casefold())):
@@ -78,7 +78,14 @@ def edit(head,rows,page):
         if ts.late(plan,new):st.warning("Buổi này vượt hạn dự kiến của học phần.")
     publish(head,changed,plan,f"{page} · {code} · Bài {old.stt} · {old.group_label}")
 
-def publish(head,changed,plan,title):
+def publish(head,changed,plan,title,button="Lưu lịch đề xuất cho toàn bộ TEST"):
+    from terms import collisions
+    conflict=next((c for c in collisions(changed) if c["Trùng"]=="Giảng viên"),None)
+    if conflict:
+        st.error("Chưa thể lưu. Một giảng viên không thể dạy hai tổ chồng giờ.")
+        st.dataframe([conflict],hide_index=True)
+        st.button(button,disabled=True)
+        return
     from terms import encode,call,db
     rev=head["rev"]
     records=encode(changed)
@@ -92,18 +99,23 @@ def publish(head,changed,plan,title):
     actor=staff or st.text_input("Tên người thực hiện (bắt buộc)",max_chars=55).strip()
     if not actor or not title:
         st.warning("Điền tên phiên bản và người thực hiện trước khi lưu.")
+        st.button(button,disabled=True,type="primary")
         return
     token=sha256(body+repr((rev,actor,title)).encode()).hexdigest()
     ok=st.checkbox(f"Tôi đã kiểm tra và đồng ý lưu bản #{rev+1} cho toàn bộ TEST",key="accept"+token)
-    if st.button("Lưu phiên bản mới",key="publish"+token,disabled=not ok,type="primary"):
+    if st.button(button,key="publish"+token,disabled=not ok,type="primary"):
         try:
             result=call("term_edit",base=rev,editor=actor if staff else "Tự khai · "+actor,
                         label=title,records=records,plan=plan)
             if result["rev"]!=rev+1:raise db.SyncError
+            saved=call("term_head")
+            if saved["rev"]!=rev+1 or saved.get("records")!=records or saved.get("plan")!=plan:
+                raise db.SyncError
         except (db.Conflict,OSError):
             st.error("Chưa xác nhận lưu. Bấm Cập nhật lịch chung để kiểm tra phiên bản trước khi thử lại.")
             return
-        st.session_state.term_notice=True
+        st.session_state.term_notice=f"Đã lưu và kiểm tra lịch chung #{rev+1} · {title}"
+        st.session_state["_resume"]=(rev+1,st.session_state.get(f"term_page_{rev}"),st.session_state.get("_course"))
         st.rerun()
 
 def render(head,rows,page):
