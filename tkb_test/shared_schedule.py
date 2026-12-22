@@ -353,9 +353,25 @@ def panel(base, admin):
         draft = bool(ss.get("calendar_draft"))
         clean = auto and not stale and not dirty and not draft
         ss["_legacy_ready"]=clean
+        from hashlib import sha256
+        local=(ss.shared_rev or "chưa lưu")[:8]
+        status="Bản nháp chưa duyệt" if draft else "Có thay đổi chưa lưu chung" if dirty and not stale else "Đang dùng bản cũ" if stale else "Đã khớp lịch chung"
+        with st.container(border=True):
+            st.subheader(f'#{ss.get("term_rev",0)} · Lịch gốc 2027')
+            st.write(f"{status} · Bản đang sửa {local} · Bản chung {rev[:8] or 'chưa lưu'}")
+            if dirty or stale:
+                st.caption("Mã nội dung trong phiên · "+sha256(current.encode()).hexdigest()[:8])
+            if stale:st.warning("Bản đang sửa khác phiên bản mới nhất. Đã khóa lưu chung để tránh ghi đè.")
+            if ss.get("_excel_preview") and ss.get("route")!="Thay lịch & khôi phục":
+                st.warning("Excel đang xem trước chưa áp dụng. Mọi chỉnh sửa tại đây thuộc lịch gốc.")
+                st.text(ss._excel_preview[0])
+                def reopen():
+                    ss.route="Thay lịch & khôi phục"
+                    ss.full_term_view=False
+                st.button("Quay lại bản Excel",on_click=reopen)
         label = "Đã khớp lịch chung · "+rev[:8]+(" · 30 giây" if viewing(ss) else "")
         with (st.expander(label) if clean else st.container(border=True)):
-            st.markdown("**Đồng bộ lịch TEST · " + (rev[:8] or "Lịch gốc") + "**")
+            st.markdown("**Phiên bản trong kho chung · " + (rev[:8] or "Lịch gốc") + "**")
             if remote:
                 if viewing(ss):
                     st.caption("Tự kiểm tra mỗi 30 giây. Lịch mới chỉ được nhận khi không có thay đổi dở.")
