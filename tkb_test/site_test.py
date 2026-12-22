@@ -91,7 +91,7 @@ if ss.get("staff_id") and not any(r==ss.get("role") and n==ss.staff_id for r,n,_
     ss.clear()
 if "role" not in ss:
     st.title("Giáo vụ sau đại học")
-    st.caption("TEST · GĐ16 · Điều chỉnh toàn học phần · Không gửi email thật")
+    st.caption("TEST · GĐ16.1 · Xem ngay lịch gom chuyến · Không gửi email thật")
     with st.form("login", clear_on_submit=True):
         role=st.selectbox("Vai trò",list(roles)+["Giảng viên"])
         value=st.text_input("Mật khẩu TEST",type="password")
