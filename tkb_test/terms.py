@@ -1,0 +1,204 @@
+"""Versioned, pre-scheduled Excel imports for TEST only."""
+from datetime import date,datetime
+from io import BytesIO
+from zipfile import ZipFile
+from hashlib import sha256
+import json
+import streamlit as st
+from openpyxl import Workbook,load_workbook
+from openpyxl.styles import Font,PatternFill
+from openpyxl.utils import get_column_letter
+from synthetic import Row,SHIFTS
+import shared_schedule as db
+import dashboard as ui
+
+PAGE="Thay lịch & khôi phục"
+HEADER=("Mã lịch","Học phần","Lớp","Bài","Tổ","Loại","Giờ","Ngày","Ca","Phòng","Giảng viên")
+def workbook(rows):
+    wb=Workbook()
+    ws=wb.active
+    ws.title="Lịch"
+    ws.append(HEADER)
+    for i,c in enumerate(ws[1],1):
+        c.fill=PatternFill("solid",fgColor="104958")
+        c.font=Font(color="FFFFFF",bold=True)
+        ws.column_dimensions[get_column_letter(i)].width=(17,38,22,9,10,13,9,17,14,26,34)[i-1]
+    for r in rows:
+        ws.append([r.schedule_id,r.subject,r.cohort,r.stt,r.group_label,r.kind,r.hours,r.session_date,r.shift,r.room,r.lecturer])
+        ws.cell(ws.max_row,8).number_format="dd/mm/yyyy"
+    ws.freeze_panes="B2"
+    ws.auto_filter.ref=ws.dimensions
+    out=BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+def clean(x):
+    if not isinstance(x,(str,int,float)) or isinstance(x,bool):raise ValueError
+    v=" ".join(str(x).split())
+    if not v or len(v)>160 or v.startswith(("=","+","-","@")):raise ValueError
+    return v
+
+def parse(raw):
+    if len(raw)>2097152:raise ValueError("Tệp vượt 2 MB.")
+    with ZipFile(BytesIO(raw)) as z:
+        if len(z.infolist())>250 or sum(i.file_size for i in z.infolist())>24000000:raise ValueError("Tệp giải nén quá lớn.")
+    book=load_workbook(BytesIO(raw),read_only=True,data_only=False,keep_links=False)
+    try:
+        if len(book.worksheets)!=1:raise ValueError("Dùng một trang tính duy nhất theo mẫu.")
+        ws=book.worksheets[0]
+        ws.reset_dimensions()
+        it=ws.iter_rows()
+        if tuple(c.value for c in next(it,()))!=HEADER:raise ValueError("Tiêu đề khác mẫu. Tải mẫu GĐ13 để đối chiếu.")
+        seen=set()
+        labels={}
+        result=[]
+        for i,line in enumerate(it,2):
+            if not any(c.value is not None for c in line):continue
+            try:
+                if any(c.data_type in ("e","f") for c in line):raise ValueError
+                code,subject,group,lesson,team,kind,hours,d,shift,room,teacher=[c.value for c in line]
+                code,subject,group,team,kind,shift,room,teacher=map(clean,(code,subject,group,team,kind,shift,room,teacher))
+                if isinstance(d,datetime):d=d.date()
+                if not isinstance(d,date):d=datetime.strptime(d.strip(),"%d/%m/%Y").date()
+                if not 1901<=d.year<=2099:raise ValueError
+                n=int(clean(lesson))
+                h=float(clean(hours).replace(",","."))
+                if not 0<h<=24 or n<1 or shift not in SHIFTS:raise ValueError
+            except (ValueError,AttributeError,TypeError,OverflowError):
+                raise ValueError(f"Dòng {i} không hợp lệ. Kiểm tra đủ 11 ô, bài nguyên dương, giờ, ngày và ca. Không dùng công thức.") from None
+            if labels.setdefault(code,(subject,group))!=(subject,group):
+                raise ValueError(f"Dòng {i} dùng lại mã cho học phần hoặc lớp khác.")
+            if (code,n,team) in seen:raise ValueError(f"Dòng {i} trùng mã lịch, bài và tổ.")
+            seen.add((code,n,team))
+            result.append(Row(code,d,shift,n,team,teacher,room,subject,group,h,kind))
+        if not result:raise ValueError("Không có buổi học.")
+        if len(json.dumps(encode(result),ensure_ascii=False).encode())>1000000:
+            raise ValueError("Dữ liệu lịch sau chuyển đổi vượt 1 MB.")
+        return sorted(result,key=lambda r:(r.session_date,SHIFTS[r.shift],r.schedule_id,r.stt))
+    finally:book.close()
+
+def encode(rows):
+    return [list(r._replace(session_date=r.session_date.isoformat())) for r in rows]
+
+def decode(records):
+    return [Row(*x)._replace(session_date=date.fromisoformat(x[1])) for x in records]
+
+def collisions(rows):
+    slots={}
+    for r in rows:
+        for what,name in [("Giảng viên",r.lecturer),("Phòng",r.room),("Lớp",r.cohort)]:
+            group=slots.setdefault((r.session_date,what,name.casefold()),[])
+            for other in group:
+                s,t=SHIFTS[r.shift],SHIFTS[other.shift]
+                if max(s[0],t[0])>=min(s[1],t[1]):continue
+                if what=="Lớp" and r.group_label!=other.group_label and "chung" not in (r.group_label.lower(),other.group_label.lower()):continue
+                yield {"Ngày":r.session_date,"Trùng":what,"Tên":name,"Buổi 1":f"{other.schedule_id} · {other.stt} · {other.shift}","Buổi 2":f"{r.schedule_id} · {r.stt} · {r.shift}"}
+            group.append(r)
+
+def call(op,**kw):
+    if op!="term_head" and st.session_state.get("role")!="Giáo vụ":raise PermissionError
+    return db.signed_calendar(history=dict(op=op,**kw))
+
+def manage(head,rows):
+    st.title(PAGE)
+    st.caption("Chỉ TEST · Dùng lịch đã có ngày và ca. Tệp gốc không lưu trên Supabase. Lịch mới hiển thị cho người xem TEST.")
+    st.write("Đang dùng",head["label"],"·",len({r.schedule_id for r in rows}),"mã lịch ·",len(rows),"buổi")
+    if not db.use_bridge():
+        st.warning("Chỉ phát hành khi có kết nối Supabase TEST.")
+        return
+    if not head["origin"] and db.use_bridge() and not st.session_state.get("_legacy_ready"):
+        st.warning("Hãy lưu hoặc nhận lịch chung và xử lý bản nháp trước khi đổi lịch.")
+        return
+    actor=st.session_state.get("staff_id") or st.text_input("Tên người thực hiện (tự khai)",max_chars=55).strip()
+    editor=actor if st.session_state.get("staff_id") else "Tự khai · "+actor
+    mode=st.radio("Thao tác",["Thay toàn bộ lịch","Khôi phục lịch cũ"],horizontal=True)
+    args=dict(base=head["rev"],editor=editor)
+    if mode=="Thay toàn bộ lịch":
+        sample=[Row("HP01",date(2027,3,8),"Sáng",1,"Chung","Giảng viên A","Phòng A","Học phần mẫu","Lớp A",3,"LT")]
+        st.download_button("Tải mẫu Excel",workbook(sample),"Mau_lich_TEST.xlsx")
+        st.download_button("Xuất lịch đang xem",workbook(rows),"Lich_TEST.xlsx")
+        st.write("Mỗi dòng là một buổi theo tổ. Thay dòng mẫu, giữ tiêu đề và một trang tính. Mỗi mã ứng với một học phần và lớp. Dùng Chung nếu không chia tổ.")
+        st.caption("Ngày dd/mm/yyyy · Ca Sáng, Chiều, C1, C2 hoặc Tối · Tệp .xlsx ≤ 2 MB · Dữ liệu chuyển đổi ≤ 1 MB. Không nhập email, số điện thoại hoặc điểm.")
+        title=st.text_input("Tên phiên bản",max_chars=80,placeholder="Học kỳ 1 · 2027–2028").strip()
+        upload=st.file_uploader("Chọn lịch Excel mới",type=["xlsx"],max_upload_size=2)
+        if not upload:return
+        raw=upload.getvalue()
+        try:new=parse(raw)
+        except ValueError as exc:
+            st.error(str(exc) if str(exc).startswith(("Dòng","Tệp","Dùng","Tiêu đề","Không có","Dữ liệu")) else "Không đọc được tệp Excel.")
+            return
+        except Exception:
+            st.error("Không đọc được tệp .xlsx. Lịch hiện tại được giữ nguyên.")
+            return
+        st.subheader(f"{len({r.schedule_id for r in new})} mã lịch · {len(new)} buổi")
+        ui.table(new)
+        from itertools import islice
+        warnings=list(islice(collisions(new),100))
+        if warnings:
+            st.warning("Có lịch trùng. Xem tối đa 100 cảnh báo và kiểm tra trước khi duyệt.")
+            st.dataframe(warnings,hide_index=True)
+        if not title:
+            st.info("Điền tên phiên bản trước khi duyệt.")
+            return
+        args.update(label=title,records=encode(new))
+        op="term_new"
+        token=sha256(raw+title.encode()).hexdigest()
+        st.info("Lịch mới có hồ sơ và điểm danh riêng. Lịch cũ vẫn có thể khôi phục. Các công cụ xếp lại lịch tự động của bộ 2027 chỉ dùng với lịch gốc.")
+    else:
+        options=[x for x in call("term_list")["items"] if x["origin"]!=head["origin"]]
+        if not options:
+            st.info("Chưa có phiên bản khác.")
+            return
+        target=st.selectbox("Chọn lịch để khôi phục",options,format_func=lambda x:f'#{x["rev"]} · {x["label"]} · {x["n"] or 540} buổi · {x["stamp"]} · {x["editor"]}')
+        args.update(target=target["origin"])
+        token=str(target["origin"])
+        op="term_restore"
+    confirm=st.checkbox("Tôi đã kiểm tra và đồng ý đổi lịch chung TEST",key=f'approve_{head["rev"]}_{token}')
+    if st.button("Áp dụng cho toàn bộ TEST",type="primary",disabled=not (confirm and actor)):
+        reply=call(op,**args)
+        if reply["rev"]!=head["rev"]+1:raise db.SyncError
+        st.session_state.term_notice=True
+        st.rerun()
+
+def route():
+    ss=st.session_state
+    head=call("term_head") if db.use_bridge() else dict(rev=0,origin=0,label="Lịch gốc 2027")
+    if ss.get("term_rev",0)!=head["rev"]:
+        keep={k:ss[k] for k in ("role","staff_id","term_notice") if k in ss}
+        ss.clear()
+        ss.update(keep)
+    ss.term_rev=head["rev"]
+    ss.term_origin=head["origin"]
+    if ss.pop("term_notice",False):st.success("Đã đổi lịch chung TEST. Phiên bản trước vẫn được lưu.")
+    if not head["origin"]:return head
+    rows=decode(head["records"])
+    admin=ss.role=="Giáo vụ"
+    if ss.role=="Giảng viên":
+        person=db.signed_calendar(history="directory")["staff"].get(ss.staff_id)
+        rows=[r for r in rows if r.lecturer==person]
+    import academic_test as academic,office_test_ui as office
+    with st.sidebar:
+        ui.brand()
+        pages=["Lịch giảng"]
+        if admin:pages.extend([PAGE,*academic.PAGES,"Hồ sơ học phần","Hàng đợi nhắc việc"])
+        page=st.radio("Điều hướng",pages,key=f"term_page_{ss.term_rev}")
+        if st.button("Đăng xuất"):
+            ss.clear()
+            st.rerun()
+    st.text(head["label"])
+    if st.button("Cập nhật lịch chung"):st.rerun()
+    if page==PAGE:manage(head,rows)
+    elif page=="Lịch giảng":
+        st.title(page)
+        if rows:
+            st.caption(f"{len({r.schedule_id for r in rows})} mã lịch · {len(rows)} buổi")
+            ui.calendar_view(rows,rows[0].session_date)
+        else:st.info("Chưa có lịch khớp tên giảng viên.")
+    elif admin:
+        labels={r.schedule_id:f"{r.subject} · {r.cohort}" for r in rows}
+        today=st.date_input("Ngày đối chiếu TEST",date.today()) or date.today()
+        if page in academic.PAGES:
+            academic.render(page,rows,labels,today,office.read(rows) if page==academic.PAGES[0] else {},rows)
+        else:
+            (office.files if page=="Hồ sơ học phần" else office.queue)(rows,labels,today,office.read(rows))
+    st.stop()
