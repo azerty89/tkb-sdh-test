@@ -8,4 +8,4 @@ psutil>=6.1.1,<8
 
 # Rebuild Streamlit with the G10 academic operations bridge.
 
-# G13: reload the signed version bridge and dynamic calendar renderer.
+# G13: deploy calendar version selector with site_test 19d3180.
