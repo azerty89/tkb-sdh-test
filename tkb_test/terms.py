@@ -130,13 +130,11 @@ def manage(head,rows):
         st.warning("Hãy lưu hoặc nhận lịch chung và xử lý bản nháp trước khi đổi lịch.")
         return
     if head.get("plan"):plan_summary(head["plan"])
-    actor=st.session_state.get("staff_id") or st.text_input("Tên người thực hiện (tự khai)",max_chars=55).strip()
-    editor=actor if st.session_state.get("staff_id") else "Tự khai · "+actor
     optimize="Tối ưu lịch đang dùng"
     modes=["Thay toàn bộ lịch","Khôi phục lịch cũ"]
     if (head.get("plan") or {}).get("pools"):modes.insert(0,optimize)
     mode=st.radio("Thao tác",modes,horizontal=True)
-    args=dict(base=head["rev"],editor=editor)
+    args=dict(base=head["rev"])
     if mode!="Khôi phục lịch cũ":
         if mode==optimize:
             new,plan=rows,head["plan"]
@@ -219,9 +217,23 @@ def manage(head,rows):
         args.update(target=target["origin"])
         token=str(target["origin"])
         op="term_restore"
+    actor=st.session_state.get("staff_id")
+    if actor:
+        st.text("Người thực hiện · "+actor)
+        args["editor"]=actor
+    else:
+        actor=st.text_input("Tên người thực hiện (tự khai)",max_chars=55,placeholder="Nhập tên của anh rồi nhấn Enter").strip()
+        args["editor"]="Tự khai · "+actor
+        if not actor:
+            st.warning("Cần nhập tên người thực hiện ở ô ngay phía trên để mở nút Áp dụng.")
     confirm=st.checkbox("Tôi đã kiểm tra và đồng ý đổi lịch chung TEST",key=f'approve_{head["rev"]}_{token}')
     if st.button("Áp dụng cho toàn bộ TEST",type="primary",disabled=not (confirm and actor)):
-        reply=call(op,**args)
+        try:
+            reply=call(op,**args)
+        except (db.Conflict,OSError):
+            st.error("Chưa xác nhận được kết quả lưu. Bấm Kiểm tra phiên bản để đọc lại lịch chung trước khi thử lại.")
+            st.button("Kiểm tra phiên bản")
+            return
         if reply["rev"]!=head["rev"]+1:raise db.SyncError
         st.session_state.term_notice=True
         st.rerun()
