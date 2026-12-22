@@ -19,8 +19,8 @@ def brand():
 
 
 def cards(items):
-    return ''.join(f'<div class="slot s{(int(r.schedule_id[-2:])+int(r.schedule_id[-2:])//8)%4}"><b>{escape(r.shift)} · {escape(r.subject)}</b>'
-                   f'<small>{escape(r.cohort)} · {r.kind} · Bài {r.stt} · Tổ {r.group_label}</small><small>{escape(r.lecturer)} · {escape(r.room)}</small></div>'
+    return ''.join(f'<div class="slot s{sum(r.schedule_id.encode())%4}"><b>{escape(r.shift)} · {escape(r.subject)}</b>'
+                   f'<small>{escape(r.cohort)} · {escape(r.kind)} · Bài {r.stt} · Tổ {escape(r.group_label)}</small><small>{escape(r.lecturer)} · {escape(r.room)}</small></div>'
                    for r in items)
 
 
@@ -84,7 +84,7 @@ def calendar_view(rows,today):
         ss.focus_day=today
     mode=st.radio("Chế độ xem",["Ngày","Tuần","Tháng","Danh sách"],index=1,horizontal=True)
     catalog={r.schedule_id:f"{r.subject} · {r.cohort} · {r.schedule_id}" for r in rows}
-    with st.expander("Danh mục 32 mã lịch"):
+    with st.expander(f"Danh mục {len(catalog)} mã lịch"):
         summary=[]
         for key in sorted(catalog):
             part=[r for r in rows if r.schedule_id==key]
@@ -127,7 +127,7 @@ def calendar_view(rows,today):
         st.button("‹ Trước",on_click=move,args=(-1,))
         st.button("Hôm nay",on_click=move,args=(0,))
         st.button("Sau ›",on_click=move,args=(1,))
-        d=st.date_input("Ngày xem",key="focus_day",format="DD/MM/YYYY",label_visibility="collapsed",width=170)
+        d=st.date_input("Ngày xem",min_value=date(1900,1,1),max_value=date(2100,12,31),key="focus_day",format="DD/MM/YYYY",label_visibility="collapsed",width=170)
     if not d:
         st.info("Chọn ngày xem.")
         return
