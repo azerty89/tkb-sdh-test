@@ -30,7 +30,7 @@ def preview(rows,plan):
     locked.update(st.multiselect("Khóa thêm buổi",list(k for k in by if k not in locked),
         format_func=lambda k:f"{describe(by[k])} · {label(k[0])} · Bài {k[1]} · {k[2]}"))
     st.caption(f"{len(rows)-len(locked)} lượt có thể xếp lại · {len(locked)} lượt giữ nguyên. Chỉ tính chuyến trong phạm vi đã chọn. Kiểm tra xung đột trên toàn kỳ.")
-    sub=st.checkbox("Cho phép đổi giữa các giảng viên được phân công cho cùng bài",True)
+    sub=st.checkbox("Cho phép đổi giữa các giảng viên được phân công cho cùng bài",not plan.get("manual_assignment",False))
     with st.expander("Thời gian đi đường, giới hạn và chi phí"):
         home=st.selectbox("Nơi xuất phát",sorted(set(sites+["Hà Nội"])),index=sorted(set(sites+["Hà Nội"])).index("Hà Nội"))
         cap=st.number_input("Tối đa số ca mỗi người mỗi ngày",1,5,2)
