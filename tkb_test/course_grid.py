@@ -72,15 +72,22 @@ def render(head,rows,page):
     roster=names(rows,plan)
     info=plan.get("courses",{}).get(code,{})
     prefix=f'grid_{head["rev"]}_{code}'
-    if ss.get("_editing_course")!=prefix or (info and prefix+str(ss.get(prefix+"_reset",0))+"wd" not in ss):
+    if ss.get("_editing_course")!=prefix or (info and prefix+str(ss.get(prefix+"_reset",0))+pl.signature([code])+code+"start" not in ss):
         ss["_editing_course"]=prefix
         ss[prefix+"_reset"]=ss.get(prefix+"_reset",0)+1
     version=ss.get(prefix+"_reset",0)
     key=prefix+str(version)
     st.caption(f'Đang sửa #{head["rev"]} · Chỉ điều chỉnh lịch đã duyệt. Phân công kế hoạch nằm ở mục riêng. Lưu trước khi tải lại trang hoặc đổi phiên bản.')
+    if info:
+        info.setdefault("days",list(range(6 if info.get("sat") else 5)))
+        info.setdefault("strict",False)
+        info.setdefault("class_cap",5)
+        info.setdefault("flex",[])
+        if info.get("weekday"):info["weekday"]=rule(options(info["weekday"]))
+        if info.get("sat"):info["sat"]=rule(options(info["sat"]))
     original_info=deepcopy(info)
     if info:
-        if draft.get("info"):info.update(draft["info"])
+        if draft.get("info") and key+"seed" not in ss:info.update(draft["info"])
         if not pl.settings(plan,[code],key,rows):return
     target=plan.pop("_rooms",{}).get(code)
     changed_rules=info!=original_info
