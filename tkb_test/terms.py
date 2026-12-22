@@ -38,13 +38,15 @@ def clean(x):
     if not v or len(v)>160 or v.startswith(("=","+","-","@")):raise ValueError
     return v
 
-def parse(raw):
+def inspect_excel(raw):
     if len(raw)>2097152:raise ValueError("Tệp vượt 2 MB.")
     with ZipFile(BytesIO(raw)) as z:
         if len(z.infolist())>250 or sum(i.file_size for i in z.infolist())>24000000:raise ValueError("Tệp giải nén quá lớn.")
     book=load_workbook(BytesIO(raw),read_only=True,data_only=False,keep_links=False)
     try:
-        if len(book.worksheets)!=1:raise ValueError("Dùng một trang tính duy nhất theo mẫu.")
+        if len(book.worksheets)!=1:
+            import intake
+            return intake.read(book)
         ws=book.worksheets[0]
         ws.reset_dimensions()
         it=ws.iter_rows()
@@ -74,8 +76,26 @@ def parse(raw):
         if not result:raise ValueError("Không có buổi học.")
         if len(json.dumps(encode(result),ensure_ascii=False).encode())>1000000:
             raise ValueError("Dữ liệu lịch sau chuyển đổi vượt 1 MB.")
-        return sorted(result,key=lambda r:(r.session_date,SHIFTS[r.shift],r.schedule_id,r.stt))
+        return sorted(result,key=lambda r:(r.session_date,SHIFTS[r.shift],r.schedule_id,r.stt)),{}
     finally:book.close()
+
+def parse(raw):
+    return inspect_excel(raw)[0]
+
+def plan_summary(plan):
+    catalog=plan["courses"]
+    pending=[{"Mã lịch":k,"Học phần":v["subject"],"Lớp":v["cohort"],"Địa điểm":v["location"],"Cần bổ sung":v["reason"]} for k,v in catalog.items() if v["reason"]]
+    st.subheader("Phân công đầu kỳ · 4 trang tính")
+    st.write(f'{len(catalog)} mã · {plan["teachers"]} giảng viên · {plan["original"]} bài gốc · {plan["lessons"]} bài sau kế thừa')
+    if pending:
+        st.warning(f"{len(pending)} mã chờ bổ sung. Lưu trong danh mục phiên bản, chưa đưa vào lịch giảng.")
+        st.dataframe(pending,hide_index=True,width="stretch")
+    if plan["late"]:
+        st.warning(f'{sum(plan["late"].values())} lượt theo tổ vượt hạn dự kiến. Kiểm tra ngày trước khi áp dụng.')
+        st.dataframe([{"Mã lịch":k,"Hạn":catalog[k]["end"],"Lượt vượt hạn":n} for k,n in plan["late"].items()],hide_index=True)
+    st.caption("Đề xuất xếp theo thứ tự bài, mỗi tổ một lượt ca. Dùng khung ca, ngày nghỉ và danh sách giảng viên. Cần kiểm tra phòng địa phương, di chuyển và các ghi chú tự do.")
+    with st.expander("Toàn bộ danh mục đầu kỳ"):
+        st.dataframe([{"Mã":k,"Môn":v["subject"],"Lớp":v["cohort"],"Nguồn":v["source"],"Địa điểm":v["location"],"Sĩ số":v["size"],"Từ":v["start"],"Đến":v["end"]} for k,v in catalog.items()],hide_index=True)
 
 def encode(rows):
     return [list(r._replace(session_date=r.session_date.isoformat())) for r in rows]
@@ -101,7 +121,7 @@ def call(op,**kw):
 
 def manage(head,rows):
     st.title(PAGE)
-    st.caption("Chỉ TEST · Dùng lịch đã có ngày và ca. Tệp gốc không lưu trên Supabase. Lịch mới hiển thị cho người xem TEST.")
+    st.caption("Chỉ TEST · Nhận phân công đầu kỳ 4 sheet hoặc lịch đã xếp 1 sheet. Tệp gốc không lưu trên Supabase. Lịch mới hiển thị cho người xem TEST.")
     st.write("Đang dùng",head["label"],"·",len({r.schedule_id for r in rows}),"mã lịch ·",len(rows),"buổi")
     if not db.use_bridge():
         st.warning("Chỉ phát hành khi có kết nối Supabase TEST.")
@@ -109,6 +129,7 @@ def manage(head,rows):
     if not head["origin"] and db.use_bridge() and not st.session_state.get("_legacy_ready"):
         st.warning("Hãy lưu hoặc nhận lịch chung và xử lý bản nháp trước khi đổi lịch.")
         return
+    if head.get("plan"):plan_summary(head["plan"])
     actor=st.session_state.get("staff_id") or st.text_input("Tên người thực hiện (tự khai)",max_chars=55).strip()
     editor=actor if st.session_state.get("staff_id") else "Tự khai · "+actor
     mode=st.radio("Thao tác",["Thay toàn bộ lịch","Khôi phục lịch cũ"],horizontal=True)
@@ -117,19 +138,27 @@ def manage(head,rows):
         sample=[Row("HP01",date(2027,3,8),"Sáng",1,"Chung","Giảng viên A","Phòng A","Học phần mẫu","Lớp A",3,"LT")]
         st.download_button("Tải mẫu Excel",workbook(sample),"Mau_lich_TEST.xlsx")
         st.download_button("Xuất lịch đang xem",workbook(rows),"Lich_TEST.xlsx")
-        st.write("Mỗi dòng là một buổi theo tổ. Thay dòng mẫu, giữ tiêu đề và một trang tính. Mỗi mã ứng với một học phần và lớp. Dùng Chung nếu không chia tổ.")
+        st.info("Chọn trực tiếp tệp Phan_cong_giang_day_dau_ky.xlsx (4 sheet). Giữ nguyên các sheet, không cần chuyển mẫu. Hệ thống tạo lịch đề xuất. Email và điện thoại không đưa vào phiên bản lịch.")
+        st.write("Nếu dùng mẫu lịch 1 sheet, mỗi dòng là một buổi theo tổ. Thay dòng mẫu, giữ tiêu đề và một trang tính. Mỗi mã ứng với một học phần và lớp. Dùng Chung nếu không chia tổ.")
         st.caption("Ngày dd/mm/yyyy · Ca Sáng, Chiều, C1, C2 hoặc Tối · Tệp .xlsx ≤ 2 MB · Dữ liệu chuyển đổi ≤ 1 MB. Không nhập email, số điện thoại hoặc điểm.")
         title=st.text_input("Tên phiên bản",max_chars=80,placeholder="Học kỳ 1 · 2027–2028").strip()
         upload=st.file_uploader("Chọn lịch Excel mới",type=["xlsx"],max_upload_size=2)
         if not upload:return
         raw=upload.getvalue()
-        try:new=parse(raw)
+        try:
+            new,plan=inspect_excel(raw)
+            if len(json.dumps([encode(new),plan],ensure_ascii=False).encode())>1000000:raise ValueError("Dữ liệu vượt 1 MB.")
+
         except ValueError as exc:
             st.error(str(exc) if str(exc).startswith(("Dòng","Tệp","Dùng","Tiêu đề","Không có","Dữ liệu")) else "Không đọc được tệp Excel.")
             return
         except Exception:
             st.error("Không đọc được tệp .xlsx. Lịch hiện tại được giữ nguyên.")
             return
+        if plan:
+            plan_summary(plan)
+            st.download_button("Tải lịch đề xuất",workbook(new),"Lich_de_xuat_TEST.xlsx")
+            args["plan"]=plan
         st.subheader(f"{len({r.schedule_id for r in new})} mã lịch · {len(new)} buổi")
         ui.table(new)
         from itertools import islice
@@ -137,6 +166,8 @@ def manage(head,rows):
         if warnings:
             st.warning("Có lịch trùng. Xem tối đa 100 cảnh báo và kiểm tra trước khi duyệt.")
             st.dataframe(warnings,hide_index=True)
+        if plan and not st.checkbox("Tôi đã xem danh mục chờ bổ sung và các cảnh báo của lịch đề xuất",key="review_"+sha256(raw).hexdigest()):
+            return
         if not title:
             st.info("Điền tên phiên bản trước khi duyệt.")
             return
