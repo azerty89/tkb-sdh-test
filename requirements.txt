@@ -13,3 +13,4 @@ psutil>=6.1.1,<8
 # G13.1: refresh cached terms module for four-sheet import.
 ortools==9.15.6755
 # G14.1 Reload calendar date navigation
+# G14.2 Reload working calendar status and preview
