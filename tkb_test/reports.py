@@ -3,7 +3,7 @@ from io import BytesIO
 from itertools import groupby
 from synthetic import SHIFTS
 
-LABEL="GIÁO VỤ SAU ĐẠI HỌC   /   TEST 2027"
+LABEL="GIÁO VỤ SAU ĐẠI HỌC   /   TEST"
 NOTE="Dữ liệu mô phỏng · Giờ theo tổ, chưa quy đổi định mức · Không dùng để phát hành"
 FIELDS=("Ngày","Ca","Khung giờ","Bài","Loại","Tổ","Giờ","Giảng viên","Phòng")
 
@@ -87,7 +87,9 @@ def word(rows,scope):
     from docx.oxml.ns import qn
     doc=Document()
     sec=doc.sections[0]
-    sec.page_width,sec.page_height=Cm(21),Cm(29.7)
+    from docx.enum.section import WD_ORIENT
+    sec.orientation=WD_ORIENT.LANDSCAPE
+    sec.page_width,sec.page_height=Cm(29.7),Cm(21)
     sec.left_margin=sec.right_margin=Cm(1.4)
     sec.top_margin=sec.bottom_margin=Cm(2)
     normal=doc.styles["Normal"]
@@ -104,14 +106,18 @@ def word(rows,scope):
             heading.paragraph_format.page_break_before=not first
             first=False
             doc.add_paragraph(f"{part[0].cohort}   /   {scope}")
-            doc.add_paragraph(f"{len(part)} dòng đã lọc · {sum(r.hours for r in part):g} giờ theo tổ     |     Trang {i//18+1}/{(len(part)+17)//18} của mã lịch")
+            doc.add_paragraph(f"{len(part)} dòng đã lọc · {sum(r.hours for r in part):g} giờ theo tổ     |     Phần {i//18+1}/{(len(part)+17)//18} của mã lịch")
             table=doc.add_table(rows=0,cols=len(FIELDS))
             table.autofit=False
-            widths=[2.55,1.55,2.7,1,1.95,1.65,1.1,2.4,1.65]
+            widths=[2.6,1.7,2.7,1.1,2,1.4,1.1,6.2,7.7]
             for col,width in zip(table.columns,widths):
                 col.width=Cm(width)
             for n,values in enumerate([FIELDS]+[line(r) for r in part[i:i+18]]):
-                cells=table.add_row().cells
+                row=table.add_row()
+                props=row._tr.get_or_add_trPr()
+                props.append(OxmlElement("w:cantSplit"))
+                if not n:props.append(OxmlElement("w:tblHeader"))
+                cells=row.cells
                 for j,(cell,value) in enumerate(zip(cells,values)):
                     cell.width=Cm(widths[j])
                     fill=OxmlElement("w:shd")
@@ -128,7 +134,7 @@ def word(rows,scope):
     return out.getvalue()
 
 
-def show(rows):
+def show(rows,version="",plan=None):
     import streamlit as st
     st.title("Báo cáo & xuất lịch")
     st.caption(NOTE)
@@ -137,24 +143,44 @@ def show(rows):
     codes={r.schedule_id:f"{r.schedule_id} · {r.subject}" for r in rows}
     code=st.selectbox("Mã lịch và học phần",[""]+sorted(codes),format_func=lambda k:codes.get(k,"Tất cả"))
     cohort=st.selectbox("Lớp",[""]+sorted({r.cohort for r in rows}),format_func=lambda k:k or "Tất cả")
-    teacher=st.selectbox("Giảng viên",[""]+sorted({r.lecturer for r in rows}),format_func=lambda k:k or "Tất cả")
+    teacher=st.selectbox("Giảng viên",[""]+sorted({r.lecturer for r in rows}),key="report_teacher",format_func=lambda k:k or "Tất cả")
     part=select(rows,code,cohort,teacher)
     if not part:
         st.info("Không có buổi khớp các bộ lọc. Chọn lại lớp hoặc giảng viên.")
         return
     scope=" · ".join(filter(None,[code,cohort,teacher])) or "Toàn học kỳ"
+    if version:scope=version+" · "+scope
     a,b,c=st.columns(3)
     a.metric("Mã lịch",len({r.schedule_id for r in part}))
     b.metric("Dòng lịch",len(part))
     c.metric("Giờ theo tổ",f"{sum(r.hours for r in part):g}")
-    st.caption("Word tách trang theo mã lịch. Excel có ba trang tính gồm lịch chi tiết, tổng hợp theo giảng viên và theo mã lịch.")
-    @st.cache_data(scope="session",max_entries=4,show_spinner="Đang tạo báo cáo TEST…",ttl=600)
-    def make(snapshot,label):
+    from hup_form import form_bytes,supplement
+    if version and plan and not any(c.get("titles") for c in plan["courses"].values()):
+        st.info("Phiên bản này chưa lưu nội dung bài và tín chỉ. Chọn lại Excel gốc để bổ sung khi xuất Word. Lịch chung giữ nguyên.")
+        file=st.file_uploader("Bổ sung thông tin Mẫu 1.1 từ Excel 4 sheet",type=["xlsx"],max_upload_size=2)
+        if file:
+            try:plan=supplement(rows,file.getvalue())
+            except Exception:
+                st.error("Tệp chưa khớp học phần, lớp, bài, tổ và giờ của phiên bản này.")
+                return
+            st.success("Đã đối chiếu tệp. Ngày, ca, giảng viên và phòng lấy từ lịch đang dùng.")
+    st.subheader("Thời khóa biểu · Mẫu 1.1")
+    st.caption("Kế hoạch giảng dạy và lịch chi tiết theo mã lớp. Chọn một mã để tải riêng.")
+    with st.expander("Chuyên ngành và người ký"):
+        program=st.text_input("Chuyên ngành","Dược lý – dược lâm sàng",max_chars=100)
+        dean=st.text_input("Trưởng khoa",max_chars=80)
+        officer=st.text_input("Giáo vụ khoa",max_chars=80)
+    missing=sum(not (plan or {}).get("courses",{}).get(r.schedule_id,{}).get("titles",{}).get(str(r.stt)) for r in part)
+    if missing:st.warning(f"{missing} lượt thiếu tên bài. Word ghi số bài và loại giờ. Kiểm tra mã học phần và tín chỉ trước khi dùng.")
+    if teacher:st.warning("Bản lọc theo giảng viên chỉ tổng hợp các buổi đang chọn.")
+    @st.cache_data(scope="session",max_entries=3,show_spinner="Đang tạo Mẫu 1.1…",ttl=300)
+    def make(snapshot,label,metadata,sign):
         from synthetic import Row
         items=[Row(*x) for x in snapshot]
-        return excel(items,label),word(items,label)
-    x,w=make(tuple(tuple(r) for r in part),scope)
-    name="TEST_"+scope.replace(" · ","_").replace(" ","_")
+        return excel(items,label),form_bytes(items,metadata,label,*sign)
+    x,w=make(tuple(tuple(r) for r in part),scope,plan,(dean,officer,program))
+    import re
+    name="TKB_TEST_"+re.sub(r"[^\w-]+","_",scope)[:90]
     mime="application/vnd.openxmlformats-officedocument."
-    st.download_button("Tải Excel",x,name+".xlsx",mime+"spreadsheetml.sheet",type="primary",on_click="ignore")
-    st.download_button("Tải Word",w,name+".docx",mime+"wordprocessingml.document",on_click="ignore")
+    st.download_button("Tải Word",w,name+".docx",mime+"wordprocessingml.document",type="primary",on_click="ignore")
+    st.download_button("Tải Excel",x,name+".xlsx",mime+"spreadsheetml.sheet",on_click="ignore")
