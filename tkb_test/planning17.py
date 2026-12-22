@@ -156,6 +156,10 @@ def assignments(head,rows):
         extra.update({main,*alt}-set(p["pools"][code][str(x.stt)])-{x.lecturer})
         p.setdefault("assignments",{}).setdefault(code,{})[ts.ident(x)]=dict(main=main,others=alt,locked=bool(d["Khóa"]))
         total[main]+=x.hours
+    with st.expander("Tổng giờ phân công của tất cả học phần"):
+        full=Counter()
+        for x in work:full[assign_default(p,x)["main"]]+=x.hours
+        st.dataframe([{"Giảng viên":n,"Giờ toàn kỳ":v} for n,v in sorted(full.items())],hide_index=True)
     st.write("Giờ phân công trong học phần")
     st.dataframe([{"Giảng viên":k,"Giờ":v} for k,v in total.items()],hide_index=True)
     if not changed:
@@ -218,7 +222,6 @@ def settings(p,codes,key,rows):
                 st.error("Thiếu địa phương.")
                 valid=False
             with st.expander("Phòng và thứ tự bài"):
-                rooms=sorted({x.room for x in rows if x.schedule_id==code})
                 room=st.selectbox("Phòng cho các buổi chưa khóa",["Giữ từng phòng"]+sorted({x.room for x in rows}),key=k+"room")
                 if room!="Giữ từng phòng":changes[code]=room
                 nums=sorted({x.stt for x in rows if x.schedule_id==code})
@@ -278,7 +281,7 @@ def overview(head,rows,page):
         st.dataframe([{"Bản":x["rev"],"Nguồn":x["origin"],"Tên":x["label"],"Người lưu":x["editor"],"Thời điểm":x["stamp"]} for x in call("term_list")["items"]],hide_index=True)
     else:
         from academic_test import table
-        c=dict(home="Hà Nội",span=5,wait=0,fare=0,perday=0,**{})
+        c=dict(home="Hà Nội",span=5,wait=0,fare=0,perday=0)
         c.update(p.get("trip_options",{}))
         person=st.selectbox("Giảng viên",["Tất cả"]+sorted({x.lecturer for x in rows}))
         part=rows if person=="Tất cả" else [x for x in rows if x.lecturer==person]
