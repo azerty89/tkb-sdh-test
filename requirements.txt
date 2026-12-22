@@ -11,3 +11,4 @@ psutil>=6.1.1,<8
 # G13: deploy calendar version selector with site_test 19d3180.
 
 # G13.1: refresh cached terms module for four-sheet import.
+ortools==9.15.6755
