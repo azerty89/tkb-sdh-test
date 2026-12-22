@@ -86,6 +86,17 @@ def public_id():
 
 
 def signed_calendar(expected=None, body=None, verify=False, history=None):
+    if isinstance(history,dict) and str(history.get("op","")).startswith("term_") and history["op"]!="term_head" and st.session_state.get("role")!="Giáo vụ":
+        raise SyncError
+    if st.session_state.get("term_origin") and history=="ops_log":
+        return signed_calendar(history=dict(op="term_log",base=st.session_state.term_rev))
+    if st.session_state.get("term_origin") and history in ("operations","course_files"):
+        data=signed_calendar(history=dict(op="term_data",base=st.session_state.term_rev))["items"]
+        if history=="operations":return next(r for r in data if r["code"]=="@ops")
+        return [r for r in data if r["code"]!="@ops"]
+    if st.session_state.get("term_origin") and isinstance(history,dict) and history.get("op") in ("save_ops","save_files"):
+        history=dict(history,op="term_save",code=history.get("code","@ops"),base=st.session_state.term_rev)
+        if st.session_state.get("role")!="Giáo vụ":raise SyncError
     import json, time, base64
     from urllib.request import Request, build_opener, HTTPRedirectHandler
     from urllib.error import HTTPError
@@ -104,6 +115,7 @@ def signed_calendar(expected=None, body=None, verify=False, history=None):
             "Content-Type":"application/json", "X-TKB-Signature":sig})
         with build_opener(NoRedirect).open(req, timeout=12) as response:
             result = json.loads(response.read(3500000))
+        if isinstance(history,dict) and str(history.get("op","")).startswith("term_"):return result
         if history in ("operations","ops_log") or isinstance(history,dict) and history.get("op")=="save_ops":
             return result
         if history=="course_files":
@@ -340,6 +352,7 @@ def panel(base, admin):
         dirty = current != (raw or original)
         draft = bool(ss.get("calendar_draft"))
         clean = auto and not stale and not dirty and not draft
+        ss["_legacy_ready"]=clean
         label = "Đã khớp lịch chung · "+rev[:8]+(" · 30 giây" if viewing(ss) else "")
         with (st.expander(label) if clean else st.container(border=True)):
             st.markdown("**Đồng bộ lịch TEST · " + (rev[:8] or "Lịch gốc") + "**")
