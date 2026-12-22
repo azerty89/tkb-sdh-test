@@ -45,6 +45,7 @@ def read(book):
                 return 60*h+m
             if (minute(r[8]),minute(r[9]))!=SHIFTS[r[6]]:
                 raise ValueError("Tệp có giờ ca khác cấu hình TEST.")
+    titles=defaultdict(dict)
     lessons=defaultdict(dict)
     for line,r in enumerate(part[split+2:],split+8):
         if not r[0] or (not r[2] and not r[4] and not r[5]):continue
@@ -57,6 +58,8 @@ def read(book):
                 raise ValueError
             if r[4] not in ("LT","TH","Seminar") or r[6] not in ("Học chung","Tách theo số tổ"):raise ValueError
             if r[14]:raise ValueError("fixed")
+            try:titles[code][str(idx)]=value(r[3])
+            except ValueError:pass
             lessons[code][idx]=(r[4],r[6],hours,teachers,value(r[12]))
         except (TypeError,ValueError):raise ValueError(f"Dòng {line} Phần B cần kiểm tra bài, số giờ, phòng, giảng viên hoặc yêu cầu cố định.")
     courses={}
@@ -69,6 +72,9 @@ def read(book):
         if start>end or start.year<1901 or end.year>2098:raise ValueError(f"Dòng {i+5} Sheet 1 có khung ngày không hợp lệ.")
         courses[code]=dict(subject=value(r[6]),cohort=value(r[3]),source=value(r[2]),start=start.isoformat(),end=end.isoformat(),
             location=value(r[10]),size=int(r[7] or 0),th=int(r[8] or 1),sem=int(r[9] or 1),weekday=value(p[6]),sat=value(p[16] or p[6]) if p[7]=="YES" else "",reason="")
+        try:courses[code]["subject_code"]=value(r[5])
+        except ValueError:pass
+        if isinstance(r[11],(int,float)):courses[code]["credits"]=r[11]
         if not 1<=courses[code]["th"]<=60 or not 1<=courses[code]["sem"]<=60:raise ValueError("Dữ liệu số tổ không hợp lệ.")
     if set(lessons)-courses.keys():raise ValueError("Dữ liệu Phần B có mã không thuộc Sheet 1.")
     used=defaultdict(list)
@@ -89,6 +95,7 @@ def read(book):
         if reason:
             info["reason"]=" · ".join(reason)
             continue
+        info["titles"]=titles[src]
         inherited+=int(src!=code)
         total+=len(lessons[src])
         start=date.fromisoformat(info["start"])
