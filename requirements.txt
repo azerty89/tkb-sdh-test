@@ -9,3 +9,5 @@ psutil>=6.1.1,<8
 # Rebuild Streamlit with the G10 academic operations bridge.
 
 # G13: deploy calendar version selector with site_test 19d3180.
+
+# G13.1: refresh cached terms module for four-sheet import.
