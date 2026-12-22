@@ -23,6 +23,7 @@ def check(rows,old,new,plan):
         if new.lecturer not in ts.pool(plan,old):errors.add("Ngoài danh sách được phân công.")
         if new.shift not in ts.slots(plan,new,new.session_date) or not ts.free(plan,new):
             errors.add("Trùng ngày nghỉ, lịch bận hoặc ca không được phép.")
+    cfg=ts.limits(plan)
     same=[new]
     for r in rows:
         if r==old:continue
@@ -31,7 +32,7 @@ def check(rows,old,new,plan):
             errors.add("Sai thứ tự bài trong học phần.")
         if r.lecturer.casefold()==new.lecturer.casefold():
             if r.session_date==new.session_date:same.append(r)
-            if plan and ts.missing_time(plan,dict(minutes=480,routes={}),new,r):
+            if plan and ts.missing_time(plan,cfg,new,r):
                 errors.add("Trùng giờ hoặc thiếu thời gian di chuyển.")
         if r.session_date!=new.session_date or not overlaps(r.shift,new.shift):continue
         if r.lecturer.casefold()==new.lecturer.casefold():errors.add(f"Trùng giảng viên. {new.lecturer} đang dạy {r.schedule_id} · Bài {r.stt} · Tổ {r.group_label} · {r.session_date:%d/%m/%Y} · {r.shift}. Chọn ca không chồng giờ.")
@@ -39,7 +40,7 @@ def check(rows,old,new,plan):
         if r.cohort.casefold()==new.cohort.casefold() and ((r.schedule_id,r.stt)!=(new.schedule_id,new.stt)
                 or "chung" in (r.group_label.casefold(),new.group_label.casefold())):
             errors.add("Trùng lớp.")
-    if len(same)>2:errors.add("Vượt 2 ca/ngày.")
+    if len(same)>cfg["cap"]:errors.add(f'Vượt {cfg["cap"]} ca/ngày.')
     return sorted(errors)
 
 def edit(head,rows,page):
