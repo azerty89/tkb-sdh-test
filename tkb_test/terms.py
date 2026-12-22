@@ -281,6 +281,15 @@ def route():
         if page in (PAGE,tt.AUTO):
             st.info("Lưu hoặc hoàn tác trong Phân công giảng dạy trước khi thay lịch.")
             st.stop()
+    if admin and page in (tt.EDIT,tt.ASSIGN,tt.AUTO,"Lịch giảng"):
+        import trip_solver as ts
+        issues=list(ts.staff_issues(rows,head.get("plan")))
+        if issues:
+            with st.expander(f'Kiểm tra lịch đã lưu #{head["rev"]} · {len(issues)} cảnh báo toàn kỳ'):
+                st.caption("Cảnh báo trên lịch chung trước khi sửa. Mỗi trường hợp vượt ca được tính một lần cho mỗi người mỗi ngày.")
+                def describe(x):
+                    return f"{x.session_date:%d/%m/%Y} · {x.shift} · {x.schedule_id} · Bài {x.stt} · Tổ {x.group_label}"
+                st.dataframe([{"Lỗi":kind,"Giảng viên":x.lecturer,"Buổi trước":describe(y),"Buổi sau":describe(x)} for kind,x,y in issues],hide_index=True)
     if page==PAGE:manage(head,rows)
     elif admin and page in tools:tt.render(head,rows,page)
     elif page=="Lịch giảng":
