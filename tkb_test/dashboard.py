@@ -77,9 +77,17 @@ def work(rows,today,jobs):
         st.html(cards(daily(rows,d)) or "Ngày này không có lịch.")
 
 
-def calendar_view(rows,today):
+def vietnam_today():
+    from datetime import datetime, timezone
+    return datetime.now(timezone(timedelta(hours=7))).date()
+
+def calendar_view(rows,today=None):
+    # Older callers supply the simulation clock or first session.
+    today=vietnam_today()
+    rows=sorted(rows,key=lambda r:r.session_date)
+    initial=today if not rows or rows[0].session_date<=today<=rows[-1].session_date else rows[0].session_date
     ss=st.session_state
-    ss.setdefault("focus_day",today)
+    ss.setdefault("focus_day",initial)
     if not ss.focus_day:
         ss.focus_day=today
     mode=st.radio("Chế độ xem",["Ngày","Tuần","Tháng","Danh sách"],index=1,horizontal=True)
@@ -101,7 +109,7 @@ def calendar_view(rows,today):
     items=[r for r in rows if teacher in ("Tất cả",r.lecturer) and code in ("Tất cả",r.schedule_id)
            and room in ("Tất cả",r.room)]
     if ss.pop("jump",False):
-        ss.focus_day=items[0].session_date if items and (teacher!="Tất cả" or code!="Tất cả" or room!="Tất cả") else today
+        ss.focus_day=items[0].session_date if items and (teacher!="Tất cả" or code!="Tất cả" or room!="Tất cả") else initial
     if not items:
         st.info("Không có lịch phù hợp. Thử đặt một bộ lọc về Tất cả.")
         return
@@ -116,21 +124,28 @@ def calendar_view(rows,today):
     def move(step):
         d=ss.focus_day or today
         if not step:
-            d=today
+            d=vietnam_today()
         elif mode=="Tháng":
             d=(d.replace(day=1)+timedelta(days=32 if step>0 else -1)).replace(day=1)
         else:
             d+=timedelta(days=step*(7 if mode=="Tuần" else 1))
         ss.focus_day=d
 
+    def first_session():
+        ss.focus_day=items[0].session_date
+
     with st.container(horizontal=True):
         st.button("‹ Trước",on_click=move,args=(-1,))
         st.button("Hôm nay",on_click=move,args=(0,))
         st.button("Sau ›",on_click=move,args=(1,))
         d=st.date_input("Ngày xem",min_value=date(1900,1,1),max_value=date(2100,12,31),key="focus_day",format="DD/MM/YYYY",label_visibility="collapsed",width=170)
+        st.button("Buổi đầu tiên",on_click=first_session)
     if not d:
         st.info("Chọn ngày xem.")
         return
+    st.caption(f"Hôm nay (giờ Việt Nam) · {today:%d/%m/%Y}  |  Đang xem · {d:%d/%m/%Y}  |  Viền xanh đánh dấu ngày đang xem.")
+    if d<items[0].session_date or d>items[-1].session_date:
+        st.info("Ngày đang xem nằm ngoài khoảng lịch đã lọc. Chọn Buổi đầu tiên để trở về lịch.")
     if mode=="Ngày":
         st.html(cards(daily(items,d)) or "Không có lịch phù hợp.")
     elif mode=="Tháng":
