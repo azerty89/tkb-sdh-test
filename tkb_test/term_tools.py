@@ -123,4 +123,6 @@ def render(head,rows,page):
             plan_summary(plan)
             st.download_button("Tải lịch đề xuất",workbook(new),f'De_xuat_tu_{head["rev"]}.xlsx')
             publish(head,new,plan,f'Xếp lại từ #{head["rev"]}')
-    else:edit(head,rows,page)
+    else:
+        import course_grid
+        course_grid.render(head,rows,page)
