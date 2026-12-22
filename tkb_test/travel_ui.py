@@ -31,16 +31,17 @@ def preview(rows,plan):
         format_func=lambda k:f"{describe(by[k])} · {label(k[0])} · Bài {k[1]} · {k[2]}"))
     st.caption(f"{len(rows)-len(locked)} lượt có thể xếp lại · {len(locked)} lượt giữ nguyên. Chỉ tính chuyến trong phạm vi đã chọn. Kiểm tra xung đột trên toàn kỳ.")
     sub=st.checkbox("Cho phép đổi giữa các giảng viên được phân công cho cùng bài",not plan.get("manual_assignment",False))
+    saved_limits=ts.limits(plan)
     with st.expander("Thời gian đi đường, giới hạn và chi phí"):
         home=st.selectbox("Nơi xuất phát",sorted(set(sites+["Hà Nội"])),index=sorted(set(sites+["Hà Nội"])).index("Hà Nội"))
-        cap=st.number_input("Tối đa số ca mỗi người mỗi ngày",1,5,2)
+        cap=st.number_input("Tối đa số ca mỗi người mỗi ngày",1,5,saved_limits["cap"])
         span=st.number_input("Số ngày tối đa để tính chung một chuyến",1,30,5)
         wait=st.number_input("Số ngày trống được nối giữa hai ngày dạy",0,7,0)
-        minutes=st.number_input("Số phút tối thiểu giữa hai nơi dạy khác nhau",0,2880,480)
+        minutes=st.number_input("Số phút tối thiểu giữa hai nơi dạy khác nhau",0,2880,saved_limits["minutes"])
         routes={}
-        if st.checkbox("Đặt thời gian theo tuyến hai chiều"):
+        if st.checkbox("Đặt thời gian theo tuyến hai chiều",bool(saved_limits["routes"])):
             for a,b in combinations(sites,2):
-                routes[a,b]=st.number_input(f"{a} ↔ {b} (phút)",0,2880,minutes)
+                routes[a,b]=st.number_input(f"{a} ↔ {b} (phút)",0,2880,saved_limits["routes"].get((a,b),minutes))
         fare=st.number_input("Chi phí mỗi chuyến (đ)",0,100000000,0)
         perday=st.number_input("Phụ cấp mỗi ngày đi tỉnh (đ)",0,100000000,0)
     cfg=dict(home=home,cap=cap,span=span,wait=wait,minutes=minutes,routes=routes,fare=fare,perday=perday,sub=sub)
@@ -112,4 +113,6 @@ def preview(rows,plan):
         with st.expander(f"{len(changed)} lượt thay đổi"):
             table([{"Môn":label(r.schedule_id),"Bài":r.stt,"Tổ":r.group_label,"Trước":describe(by[ts.key(r)]),"Sau":describe(r)}
                    for r in changed],"Thay_doi")
-    return chosen,dict(plan,late=dict(Counter(x.schedule_id for x in chosen if ts.late(plan,x))))
+    if chosen!=rows:
+        st.caption("Khi lưu, giới hạn ca và thời gian di chuyển sẽ áp dụng cho cả kỳ, kể cả khi điều chỉnh từng học phần.")
+    return chosen,dict(plan,travel_limits=ts.save_limits(cfg),late=dict(Counter(x.schedule_id for x in chosen if ts.late(plan,x))))
