@@ -134,7 +134,10 @@ def render(page,rows,labels,today,files,base):
             report=[x for x in report if x["Quá hạn"] or x["Cảnh báo"]]
         table(report,"tien_do")
         return
-    code=st.selectbox("Học phần và lớp",sorted(labels),format_func=lambda k:labels[k]+" · "+k)
+    codes_list=sorted(labels)
+    active=ss.get("_course")
+    code=st.selectbox("Học phần và lớp",codes_list,index=codes_list.index(active) if active in labels else 0,format_func=lambda k:labels[k]+" · "+k)
+    ss["_course"]=code
     group=[r for r in rows if r.schedule_id==code]
     data=items.setdefault(code,{})
     size=data.get("size",12)
@@ -148,11 +151,27 @@ def render(page,rows,labels,today,files,base):
         size=st.number_input("Sĩ số giả lập",1,60,size,key=key,disabled=bool(attendance or data.get("exam")))
         data["size"]=size
         names=students(code,size)
-        st.caption("Sĩ số khóa sau lần điểm danh hoặc xếp thi đầu tiên. Mỗi buổi dùng danh sách của học phần, kể cả buổi theo tổ.")
+        st.caption("Sĩ số khóa sau lần điểm danh hoặc xếp thi đầu tiên. Có thể chọn danh sách giả lập riêng cho từng tổ.")
         lesson=st.selectbox("Buổi điểm danh",group,format_func=lambda r:f"{r.session_date:%d/%m/%Y} · {r.shift} · Bài {r.stt} · Tổ {r.group_label}")
         sid=f"{lesson.stt}/{lesson.group_label}"
-        absent=st.multiselect("Học viên vắng",names,attendance.get(sid,[]),key=key+sid)
-        st.write(f"Có mặt {size-len(absent)}/{size} · Đã ghi {len(attendance)}/{len(group)} buổi")
+        if lesson.group_label.casefold()!="chung":
+            team=lesson.group_label
+            teams=data.setdefault("teams",{})
+            roster=st.multiselect("Học viên tổ "+team,names,teams.get(team,[]),key=key+"team"+team,
+                disabled=any(i.split("/",1)[-1]==team for i in attendance) and team in teams)
+            if not roster:
+                st.info("Chọn học viên của tổ trước khi điểm danh.")
+                return
+            if any(set(roster)&set(v) for k,v in teams.items() if k!=team):
+                st.error("Có học viên thuộc tổ khác. Kiểm tra lại danh sách.")
+                return
+            teams[team]=roster
+            if not set(attendance.get(sid,[]))<=set(roster):
+                st.warning("Cần giữ các học viên đã có bản ghi vắng.")
+                return
+        else:roster=names
+        absent=st.multiselect("Học viên vắng",roster,attendance.get(sid,[]),key=key+sid)
+        st.write(f"Có mặt {len(roster)-len(absent)}/{len(roster)} · Đã ghi {len(attendance)}/{len(group)} buổi")
         if st.button("Lưu điểm danh",type="primary"):
             data.setdefault("attendance",{})[sid]=absent
             commit()
