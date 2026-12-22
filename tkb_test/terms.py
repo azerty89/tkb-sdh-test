@@ -149,20 +149,37 @@ def manage(head,rows):
             st.info("Chọn trực tiếp tệp Phan_cong_giang_day_dau_ky.xlsx (4 sheet). Giữ nguyên các sheet, không cần chuyển mẫu. Hệ thống tạo lịch đề xuất. Email và điện thoại không đưa vào phiên bản lịch.")
             st.write("Nếu dùng mẫu lịch 1 sheet, mỗi dòng là một buổi theo tổ. Thay dòng mẫu, giữ tiêu đề và một trang tính. Mỗi mã ứng với một học phần và lớp. Dùng Chung nếu không chia tổ.")
             st.caption("Ngày dd/mm/yyyy · Ca Sáng, Chiều, C1, C2 hoặc Tối · Tệp .xlsx ≤ 2 MB · Dữ liệu chuyển đổi ≤ 1 MB. Không nhập email, số điện thoại hoặc điểm.")
-            title=st.text_input("Tên phiên bản",max_chars=80,placeholder="Học kỳ 1 · 2027–2028").strip()
-            upload=st.file_uploader("Chọn lịch Excel mới",type=["xlsx"],max_upload_size=2)
-            if not upload:return
-            raw=upload.getvalue()
-            try:
-                new,plan=inspect_excel(raw)
-                if len(json.dumps([encode(new),plan],ensure_ascii=False).encode())>1000000:raise ValueError("Dữ liệu vượt 1 MB.")
-    
-            except ValueError as exc:
-                st.error(str(exc) if str(exc).startswith(("Dòng","Tệp","Dùng","Tiêu đề","Không có","Dữ liệu")) else "Không đọc được tệp Excel.")
-                return
-            except Exception:
-                st.error("Không đọc được tệp .xlsx. Lịch hiện tại được giữ nguyên.")
-                return
+            ss=st.session_state
+            cache=ss.get("_excel_preview")
+            uploader=f'upload_{ss.get("upload_seq",0)}'
+            upload=st.file_uploader("Chọn lịch Excel mới",type=["xlsx"],max_upload_size=2,key=uploader)
+            if upload:
+                raw=sha256(upload.getvalue()).digest()
+                if not cache or cache[1]!=raw:
+                    ss.pop("_excel_preview",None)
+                    file_bytes=upload.getvalue()
+                    try:
+                        new,plan=inspect_excel(file_bytes)
+                        if len(json.dumps([encode(new),plan],ensure_ascii=False).encode())>1000000:raise ValueError("Dữ liệu vượt 1 MB.")
+            
+                    except ValueError as exc:
+                        st.error(str(exc) if str(exc).startswith(("Dòng","Tệp","Dùng","Tiêu đề","Không có","Dữ liệu")) else "Không đọc được tệp Excel.")
+                        return
+                    except Exception:
+                        st.error("Không đọc được tệp .xlsx. Lịch hiện tại được giữ nguyên.")
+                        return
+                    cache=(upload.name,raw,new,plan)
+                    ss._excel_preview=cache
+            if not cache:return
+            filename,raw,new,plan=cache
+            st.warning("XEM TRƯỚC EXCEL · Chưa thay lịch chung. Chuyển mục sẽ trở về lịch đang dùng.")
+            st.text(filename)
+            st.caption("Dùng Bỏ bản xem trước để xóa dữ liệu đã đọc trong phiên. Khi quay lại, hãy kiểm tra lại phương án trước khi áp dụng.")
+            if st.button("Bỏ bản xem trước"):
+                ss.pop("_excel_preview",None)
+                ss.upload_seq=ss.get("upload_seq",0)+1
+                st.rerun()
+            title=st.text_input("Tên phiên bản",value=filename.rsplit(".",1)[0][:80],max_chars=80,key="title_"+raw.hex()).strip()
         if plan:
             from travel_ui import preview
             new,plan=preview(new,plan)
@@ -187,6 +204,8 @@ def manage(head,rows):
         if not title:
             st.info("Điền tên phiên bản trước khi duyệt.")
             return
+        st.text(f'Đang dùng #{head["rev"]} · {head["label"]} → Dự kiến #{head["rev"]+1} · {title}')
+        st.caption("Sau khi áp dụng, lịch Excel có lịch giảng và hồ sơ riêng. Mục Điều chỉnh lịch từng buổi chỉ có ở lịch gốc.")
         args.update(label=title,records=encode(new))
         op="term_new"
         token=sha256(raw+title.encode()).hexdigest()
@@ -232,7 +251,12 @@ def route():
         if st.button("Đăng xuất"):
             ss.clear()
             st.rerun()
+    st.subheader(f'#{head["rev"]} · Lịch Excel')
     st.text(head["label"])
+    st.caption(f'Đang dùng trên TEST · Nguồn #{head["origin"]} · {len(rows)} lượt hiển thị')
+    if admin and page!=PAGE and ss.get("_excel_preview"):
+        st.warning("Còn một bản Excel chưa áp dụng trong Thay lịch & khôi phục.")
+        st.text(ss._excel_preview[0])
     if st.button("Cập nhật lịch chung"):st.rerun()
     if page==PAGE:manage(head,rows)
     elif page=="Lịch giảng":
