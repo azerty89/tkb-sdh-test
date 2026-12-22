@@ -112,7 +112,7 @@ def collisions(rows):
                 s,t=SHIFTS[r.shift],SHIFTS[other.shift]
                 if max(s[0],t[0])>=min(s[1],t[1]):continue
                 if what=="Lớp" and r.group_label!=other.group_label and "chung" not in (r.group_label.lower(),other.group_label.lower()):continue
-                yield {"Ngày":r.session_date,"Trùng":what,"Tên":name,"Buổi 1":f"{other.schedule_id} · {other.stt} · {other.shift}","Buổi 2":f"{r.schedule_id} · {r.stt} · {r.shift}"}
+                yield {"Ngày":r.session_date,"Trùng":what,"Tên":name,"Buổi 1":f"{other.schedule_id} · {other.stt} · Tổ {other.group_label} · {other.shift}","Buổi 2":f"{r.schedule_id} · {r.stt} · Tổ {r.group_label} · {r.shift}"}
             group.append(r)
 
 def call(op,**kw):
@@ -184,6 +184,11 @@ def manage(head,rows):
         st.subheader(f"{len({r.schedule_id for r in new})} mã lịch · {len(new)} buổi")
         ui.table(new)
         from itertools import islice
+        teacher_conflicts=list(islice((c for c in collisions(new) if c["Trùng"]=="Giảng viên"),100))
+        if teacher_conflicts:
+            st.error("Không thể áp dụng. Cùng giảng viên phải dạy các tổ ở ca không chồng giờ.")
+            st.dataframe(teacher_conflicts,hide_index=True)
+            return
         warnings=list(islice(collisions(new),100))
         if warnings:
             st.warning("Có lịch trùng. Xem tối đa 100 cảnh báo và kiểm tra trước khi duyệt.")
@@ -233,12 +238,19 @@ def route():
     ss=st.session_state
     head=call("term_head") if db.use_bridge() else dict(rev=0,origin=0,label="Lịch gốc 2027")
     if ss.get("term_rev",0)!=head["rev"]:
+        resume=ss.pop("_resume",None)
+        if ss.get("_drafts") and not resume:
+            st.warning("Lịch chung đã đổi phiên bản. Các sửa đổi chưa lưu trên bản cũ chưa được áp dụng.")
         keep={k:ss[k] for k in ("role","staff_id","term_notice") if k in ss}
         ss.clear()
         ss.update(keep)
+        if resume and resume[0]==head["rev"]:
+            if resume[1]:ss[f'term_page_{head["rev"]}']=resume[1]
+            if resume[2]:ss["_course"]=resume[2]
     ss.term_rev=head["rev"]
     ss.term_origin=head["origin"]
-    if ss.pop("term_notice",False):st.success("Đã đổi lịch chung TEST. Phiên bản trước vẫn được lưu.")
+    notice=ss.pop("term_notice",False)
+    if notice:st.success(notice if isinstance(notice,str) else "Đã đổi lịch chung TEST. Phiên bản trước vẫn được lưu.")
     if not head["origin"]:return head
     rows=decode(head["records"])
     admin=ss.role=="Giáo vụ"
@@ -264,6 +276,11 @@ def route():
         st.warning("Còn một bản Excel chưa áp dụng trong Thay lịch & khôi phục.")
         st.text(ss._excel_preview[0])
     if st.button("Cập nhật lịch chung"):st.rerun()
+    if admin and ss.get("_drafts") and page not in (tt.EDIT,tt.ASSIGN):
+        st.warning("Bản nháp chưa lưu · "+", ".join(ss["_drafts"])+". Lịch giảng, xếp lại và báo cáo đang dùng bản đã lưu.")
+        if page in (PAGE,tt.AUTO):
+            st.info("Lưu hoặc hoàn tác trong Phân công giảng dạy trước khi thay lịch.")
+            st.stop()
     if page==PAGE:manage(head,rows)
     elif admin and page in tools:tt.render(head,rows,page)
     elif page=="Lịch giảng":
