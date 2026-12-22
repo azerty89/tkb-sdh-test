@@ -77,12 +77,36 @@ def read(book):
         if isinstance(r[11],(int,float)):courses[code]["credits"]=r[11]
         if not 1<=courses[code]["th"]<=60 or not 1<=courses[code]["sem"]<=60:raise ValueError("Dữ liệu số tổ không hợp lệ.")
     if set(lessons)-courses.keys():raise ValueError("Dữ liệu Phần B có mã không thuộc Sheet 1.")
+    def window(pair):
+        info=pair[1]
+        return (date.fromisoformat(info["end"])-date.fromisoformat(info["start"])).days
+    best=None
+    for priority in (lambda pair:pair[1]["start"],window,lambda pair:pair[1]["end"]):
+        try:
+            candidate=_build(courses,lessons,titles,busy,names,priority)
+        except NoSlot:
+            continue
+        late=candidate[1]["late"]
+        score=(sum(late.values()),len(late))
+        if best is None or score<best[0]:best=(score,candidate)
+        if not late:break
+    if best is None:raise ValueError("Không có ca khả dụng để xếp hết bài.")
+    return best[1]
+
+class NoSlot(ValueError):
+    pass
+
+def _build(courses,lessons,titles,busy,names,course_order):
+    from trip_solver import limits,missing_time
+    schedule={"courses":courses}
+    cfg=limits(schedule)
     used=defaultdict(list)
+    by_staff=defaultdict(list)
     result=[]
     late=defaultdict(int)
     eligibility={}
     inherited=total=0
-    for code,info in sorted(courses.items(),key=lambda p:p[1]["start"]):
+    for code,info in sorted(courses.items(),key=course_order):
         src=code
         path=set()
         while src not in lessons and src in courses and courses[src]["source"]:
@@ -128,9 +152,16 @@ def read(book):
                         if any(r.room.casefold()==place.casefold() or (r.cohort.casefold()==key and not (r.schedule_id==code and r.stt==idx)) for r in occupied):continue
                         blocked=[who for first,final,who,ca in busy if first<=dt<=final and (ca not in SHIFTS or overlaps(ca,shift))]
                         if any(w.startswith("Tất cả") for w in blocked):continue
-                        person=next((v for v in priority if v not in blocked and all(r.lecturer!=v for r in occupied)),None)
-                        if not person:continue
-                        entry=Row(code,dt,shift,idx,str(g+1) if count>1 else "Chung",person,place,info["subject"],info["cohort"],hours,kind)
+                        for person in priority:
+                            if person in blocked:continue
+                            identity=" ".join(person.split()).casefold()
+                            nearby=by_staff[identity]
+                            if sum(r.session_date==dt for r in nearby)>=cfg["cap"]:continue
+                            entry=Row(code,dt,shift,idx,str(g+1) if count>1 else "Chung",person,place,info["subject"],info["cohort"],hours,kind)
+                            if any(missing_time(schedule,cfg,entry,r) for r in nearby if abs((r.session_date-dt).days)<=3):continue
+                            nearby.append(entry)
+                            break
+                        else:continue
                         used[dt].append(entry)
                         result.append(entry)
                         if dt>end:late[code]+=1
@@ -138,7 +169,7 @@ def read(book):
                         assigned=True
                         break
                     if assigned:break
-                if not assigned:raise ValueError("Không có ca khả dụng để xếp hết bài.")
+                if not assigned:raise NoSlot("Không có ca khả dụng để xếp hết bài.")
             floor=last
     if not result:raise ValueError("Không có mã đủ điều kiện tạo lịch.")
     return sorted(result,key=lambda r:(r.session_date,SHIFTS[r.shift],r.schedule_id,r.stt)),dict(courses=courses,roster=sorted(names),pools=eligibility,blocked=[[a.isoformat(),b.isoformat(),who,ca] for a,b,who,ca in busy],original=sum(map(len,lessons.values())),teachers=len(names),blocks=len(busy),lessons=total,inherited=inherited,late=dict(late))
