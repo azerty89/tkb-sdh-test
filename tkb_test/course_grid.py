@@ -53,7 +53,10 @@ def review(rows,part,edits,plan,change_rules):
 def render(head,rows,page):
     from term_tools import publish
     ss=st.session_state
-    plan=deepcopy(head.get("plan") or {})
+    import planning17 as pl
+    plan=pl.init_plan(rows,head.get("plan"))
+    import academic_test
+    items=academic_test.load()["items"]
     labels={x.schedule_id:f"{x.subject} · {x.cohort} · {x.schedule_id}" for x in rows}
     codes=sorted(labels)
     current=ss.get("_course",codes[0])
@@ -74,21 +77,15 @@ def render(head,rows,page):
         ss[prefix+"_reset"]=ss.get(prefix+"_reset",0)+1
     version=ss.get(prefix+"_reset",0)
     key=prefix+str(version)
-    st.caption(f'Đang sửa #{head["rev"]} · Bản nháp dùng chung với Phân công và Điều chỉnh trong phiên này. Lưu trước khi tải lại trang hoặc đổi phiên bản.')
-    changed_rules=False
+    st.caption(f'Đang sửa #{head["rev"]} · Chỉ điều chỉnh lịch đã duyệt. Phân công kế hoạch nằm ở mục riêng. Lưu trước khi tải lại trang hoặc đổi phiên bản.')
+    original_info=deepcopy(info)
     if info:
-        old=info["weekday"],info["sat"]
-        a,b=st.columns(2)
-        weekday=a.multiselect("Ca thứ Hai – thứ Sáu",list(LABEL),draft.get("wd",options(old[0])),format_func=LABEL.get,key=key+"wd")
-        enabled=b.toggle("Học thứ Bảy",draft.get("enabled",bool(old[1])),key=key+"sat")
-        sat=b.multiselect("Ca thứ Bảy",list(LABEL),draft.get("sa",options(old[1] or old[0])),format_func=LABEL.get,
-                          disabled=not enabled,key=key+"sa") if enabled else []
-        info.update(weekday=rule(weekday),sat=rule(sat))
-        changed_rules=old!=(info["weekday"],info["sat"])
-        st.caption(f'Từ {info["start"]} đến {info["end"]} · Chủ nhật nghỉ · Chọn ca để đặt quy tắc. Ngày đã xếp chỉ đổi khi sửa bảng hoặc bấm Xếp lại học phần.')
-        if not weekday or (enabled and not sat):
-            st.warning("Chọn ít nhất một ca cho từng nhóm ngày đã bật.")
-    else:st.info("Lịch 1 sheet chưa có quy tắc tự xếp. Có thể sửa trực tiếp trong bảng.")
+        if draft.get("info"):info.update(draft["info"])
+        if not pl.settings(plan,[code],key,rows):return
+    target=plan.pop("_rooms",{}).get(code)
+    changed_rules=info!=original_info
+    if any(ts.assignment(plan,x) for x in part):
+        st.caption("Để áp dụng phân công đã lưu, mở Xếp lại lịch. Buổi đã điểm danh được giữ nguyên.")
     def hm(n):return f"{n//60:02d}:{n%60:02d}"
     st.caption(" · ".join(f"{LABEL[s]} {hm(a)}–{hm(b)}" for s,(a,b) in SHIFTS.items()))
     cfg=ts.limits(plan)
@@ -97,6 +94,7 @@ def render(head,rows,page):
     st.subheader(f"{len(set(x.stt for x in part))} bài · {len(part)} lượt · {len(roster)} giảng viên trong danh mục")
     st.caption("Bấm đúp vào ngày, ca, giảng viên hoặc phòng để sửa. Có thể đổi nhiều dòng trước khi lưu. Ngày hiển thị theo thứ và ngày/tháng/năm.")
     source=ss.setdefault(key+"seed",draft.get("rows",part))
+    if target:source=[x if pl.attendance(items,x) else x._replace(room=target) for x in source]
     edited=st.data_editor(grid(source,info),hide_index=True,width="stretch",height=min(780,40+36*len(part)),
         key=key+"table"+str(ss.get(key+"round",0)),disabled=["Bài","Tổ","Nội dung","Loại","Giờ"],
         column_config={"Ngày":st.column_config.DateColumn(format="ddd DD/MM/YYYY",required=True,min_value=date(1901,1,1),max_value=date(2099,12,31),width=150),
@@ -105,7 +103,7 @@ def render(head,rows,page):
         "Nội dung":st.column_config.TextColumn(width=280),"Phòng":st.column_config.TextColumn(required=True,width=185,max_chars=300)})
     save,undo=st.columns([2,1])
     box=save.empty()
-    button="Lưu phân công và lịch chung"
+    button="Lưu điều chỉnh lịch"
     box.button(button,disabled=True,key="pending_"+key,help="Sửa bảng và xác nhận các thay đổi để bật nút lưu.")
     if undo.button("Hoàn tác toàn bộ bản nháp"):
         drafts.pop(code,None)
@@ -117,7 +115,7 @@ def render(head,rows,page):
         return
     if edits!=part or changed_rules:
         drafts[code]=dict(rows=edits)
-        if info:drafts[code].update(wd=weekday,enabled=enabled,sa=sat if enabled else options(old[1] or old[0]))
+        if info:drafts[code]["info"]=deepcopy(info)
         st.warning(f'Chưa lưu · {sum(x!=y for x,y in zip(part,edits))} lượt thay đổi' + (" · Đã đổi quy tắc" if changed_rules else ""))
     else:
         drafts.pop(code,None)
@@ -136,17 +134,21 @@ def render(head,rows,page):
         if st.button("Cập nhật bảng nháp",disabled=not selected or not (teacher or shift or day)):
             set_preview([x._replace(lecturer=teacher or x.lecturer,shift=SHIFT.get(shift,x.shift),
                          session_date=day or x.session_date) if i in selected else x for i,x in enumerate(edits)])
-    extra=[x for x,y in zip(edits,part) if plan and x.lecturer not in ts.pool(plan,y)]
+    extra=[x for x,y in zip(edits,part) if plan and x.lecturer!=y.lecturer and x.lecturer not in ts.pool(plan,y)]
     if extra:
         for x in extra:st.warning(f"Bài {x.stt} · Tổ {x.group_label} · {x.lecturer} ngoài phân công ban đầu.")
         approved=st.checkbox("Đã kiểm tra chuyên môn và đồng ý bổ sung giảng viên cho các bài trên",key=key+sha256(repr(extra).encode()).hexdigest())
         for x in extra:
+            if ts.assignment(plan,x):
+                st.error("Người dạy nằm ngoài phân công. Cập nhật giảng viên chính hoặc dự phòng trước.")
+                return
             pool=plan["pools"][code][str(x.stt)]
             if x.lecturer not in pool:pool.append(x.lecturer)
-    if info and (not weekday or (enabled and not sat)):return
+
     if info and st.button("Xếp lại học phần theo ca đã chọn",help="Đặt lại ngày và ca của toàn học phần. Giữ giảng viên, phòng và lịch học phần khác."):
         fixed=[x for x in rows if x.schedule_id!=code]
-        proposed=ts.seed(fixed+edits,plan,dict(cfg,sub=False),set(map(ts.key,fixed)))
+        keep=set(map(ts.key,fixed))|{ts.key(x) for x in part if pl.attendance(items,x)}
+        proposed=ts.seed(fixed+edits,dict(plan,_exams=pl.exam_map(items,rows)),dict(cfg,sub=False),keep)
         if not proposed:st.error("Chưa tìm được phương án. Hãy kiểm tra lại các ca.")
         else:
             by={ts.key(x):x for x in proposed}
@@ -158,9 +160,12 @@ def render(head,rows,page):
     if not diff and not changed_rules:return
     if extra and not approved:
         problems.append("Cần xác nhận chuyên môn của giảng viên bổ sung trước khi lưu.")
-    if changed_rules:
-        def show(s):return ", ".join(LABEL[x] for x in options(s)) if s else "Nghỉ"
-        st.info(f'Ngày thường · {show(old[0])} → {show(info["weekday"])} | Thứ Bảy · {show(old[1])} → {show(info["sat"])}')
+    if changed_rules:st.info("Quy tắc đã thay đổi. Kiểm tra các buổi hiện có trước khi lưu.")
+    issue=pl.protect(rows,after,items)
+    if issue:problems.append(issue)
+    for x in after:
+        if x.schedule_id==code and not ts.allowed_load(plan,x,[y for y in after if y.session_date==x.session_date]):
+            problems.append(f"Bài {x.stt} vượt giới hạn ca của lớp.")
     if diff:
         st.subheader(f"{len(diff)} lượt thay đổi")
         st.dataframe(diff,hide_index=True,width="stretch")
