@@ -38,7 +38,7 @@ def clean(x):
     if not v or len(v)>160 or v.startswith(("=","+","-","@")):raise ValueError
     return v
 
-def inspect_excel(raw):
+def inspect_excel(raw,prepare=False):
     if len(raw)>2097152:raise ValueError("Tệp vượt 2 MB.")
     with ZipFile(BytesIO(raw)) as z:
         if len(z.infolist())>250 or sum(i.file_size for i in z.infolist())>24000000:raise ValueError("Tệp giải nén quá lớn.")
@@ -46,7 +46,7 @@ def inspect_excel(raw):
     try:
         if len(book.worksheets)!=1:
             import intake
-            return intake.read(book)
+            return intake.read(book,prepare=prepare)
         ws=book.worksheets[0]
         ws.reset_dimensions()
         it=ws.iter_rows()
@@ -129,7 +129,7 @@ def manage(head,rows):
     if not head["origin"] and db.use_bridge() and not st.session_state.get("_legacy_ready"):
         st.warning("Hãy lưu hoặc nhận lịch chung và xử lý bản nháp trước khi đổi lịch.")
         return
-    if head.get("plan"):plan_summary(head["plan"])
+    if head.get("plan") and not head["plan"].get("single"):plan_summary(head["plan"])
     mode=st.radio("Thao tác",["Thay toàn bộ lịch","Khôi phục lịch cũ"],horizontal=True)
     args=dict(base=head["rev"])
     if mode!="Khôi phục lịch cũ":
@@ -172,7 +172,7 @@ def manage(head,rows):
         title=st.text_input("Tên phiên bản",value=filename.rsplit(".",1)[0][:80],max_chars=80,key="title_"+raw.hex()).strip()
         if plan:
             from travel_ui import preview
-            new,plan=preview(new,plan)
+            new,plan=preview(new,plan,upload=True)
             body=json.dumps([encode(new),plan],ensure_ascii=False).encode()
             if len(body)>1000000:
                 st.error("Dữ liệu vượt 1 MB.")
@@ -241,7 +241,7 @@ def route():
         resume=ss.pop("_resume",None)
         if ss.get("_drafts") and not resume:
             st.warning("Lịch chung đã đổi phiên bản. Các sửa đổi chưa lưu trên bản cũ chưa được áp dụng.")
-        keep={k:ss[k] for k in ("role","staff_id","term_notice") if k in ss}
+        keep={k:ss[k] for k in ("role","staff_id","term_notice","_future") if k in ss}
         ss.clear()
         ss.update(keep)
         if resume and resume[0]==head["rev"]:
@@ -259,12 +259,17 @@ def route():
         rows=[r for r in rows if r.lecturer==person]
     import academic_test as academic,office_test_ui as office
     import term_tools as tt
+    import planning17 as pl
     tools=[tt.EDIT,tt.ASSIGN,tt.AUTO,tt.EXPORT]
     with st.sidebar:
         ui.brand()
         st.text(f'#{head["rev"]} · {head["label"]}')
         pages=["Lịch giảng"]
-        if admin:pages.extend([*tools,PAGE,*academic.PAGES,"Hồ sơ học phần","Hàng đợi nhắc việc"])
+        if admin:
+            pages=[academic.PAGES[0],pl.CAT,pl.PLAN,tt.ASSIGN,tt.AUTO,tt.EDIT,"Lịch giảng",pl.TRAVEL,
+                *academic.PAGES[1:],"Hồ sơ học phần","Hàng đợi nhắc việc",tt.EXPORT,pl.HISTORY,PAGE]
+            if "_go17" in ss:ss[f"term_page_{ss.term_rev}"]=ss.pop("_go17")
+            if f"term_page_{ss.term_rev}" not in ss:ss[f"term_page_{ss.term_rev}"]="Lịch giảng"
         page=st.radio("Điều hướng",pages,key=f"term_page_{ss.term_rev}")
         if st.button("Đăng xuất"):
             ss.clear()
@@ -276,10 +281,15 @@ def route():
         st.warning("Còn một bản Excel chưa áp dụng trong Thay lịch & khôi phục.")
         st.text(ss._excel_preview[0])
     if st.button("Cập nhật lịch chung"):st.rerun()
-    if admin and ss.get("_drafts") and page not in (tt.EDIT,tt.ASSIGN):
+    if admin:
+        st.caption("Lịch đã duyệt dùng cho điểm danh, báo cáo và nhắc việc. Phân công và phương án chỉ có hiệu lực sau khi duyệt lịch.")
+        if ss.get("_asdraft") and page!=tt.ASSIGN:
+            st.warning("Còn phân công chưa lưu. Mở Phân công giảng dạy để lưu hoặc bỏ nháp.")
+            if page in (tt.AUTO,PAGE,tt.EDIT,pl.PLAN):st.stop()
+    if admin and ss.get("_drafts") and page!=tt.EDIT:
         st.warning("Bản nháp chưa lưu · "+", ".join(ss["_drafts"])+". Lịch giảng, xếp lại và báo cáo đang dùng bản đã lưu.")
-        if page in (PAGE,tt.AUTO):
-            st.info("Lưu hoặc hoàn tác trong Phân công giảng dạy trước khi thay lịch.")
+        if page in (PAGE,tt.AUTO,tt.ASSIGN,pl.PLAN):
+            st.info("Lưu hoặc hoàn tác trong Điều chỉnh lịch trước khi thay lịch.")
             st.stop()
     if admin and page in (tt.EDIT,tt.ASSIGN,tt.AUTO,"Lịch giảng"):
         import trip_solver as ts
@@ -290,7 +300,9 @@ def route():
                 def describe(x):
                     return f"{x.session_date:%d/%m/%Y} · {x.shift} · {x.schedule_id} · Bài {x.stt} · Tổ {x.group_label}"
                 st.dataframe([{"Lỗi":kind,"Giảng viên":x.lecturer,"Buổi trước":describe(y),"Buổi sau":describe(x)} for kind,x,y in issues],hide_index=True)
-    if page==PAGE:manage(head,rows)
+    if admin and page==pl.PLAN:pl.training(head,rows)
+    elif admin and page in (pl.CAT,pl.HISTORY,pl.TRAVEL):pl.overview(head,rows,page)
+    elif page==PAGE:manage(head,rows)
     elif admin and page in tools:tt.render(head,rows,page)
     elif page=="Lịch giảng":
         st.title(page)
