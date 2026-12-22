@@ -89,7 +89,7 @@ def validate(rows,plan,cfg,original,locked,ignore_fixed=False):
         if key(x) in locked and old!=x:bad["Đổi buổi khóa"]+=1
         if x._replace(session_date=old.session_date,shift=old.shift,lecturer=old.lecturer)!=old:bad["Sai nội dung"]+=1
         fixed=ignore_fixed and key(x) in locked
-        if not fixed and x.lecturer not in pool(plan,x) or (not cfg["sub"] and old.lecturer!=x.lecturer):bad["Sai phân công"]+=1
+        if not fixed and (x.lecturer not in pool(plan,x) or (not cfg["sub"] and old.lecturer!=x.lecturer)):bad["Sai phân công"]+=1
         if not fixed and (x.shift not in slots(plan,x,x.session_date) or not free(plan,x)):bad["Lịch bận hoặc ca cấm"]+=1
         for y in daily[x.session_date]:
             if overlaps(x.shift,y.shift) and room_or_class(x,y):bad["Trùng phòng hoặc lớp"]+=1
