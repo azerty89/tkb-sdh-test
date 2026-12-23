@@ -6,6 +6,27 @@ import streamlit as st
 import trip_solver as ts
 from academic_test import table
 
+def teacher_controls(names,multiple,scope_key):
+    selection=[]
+    by_place=False
+    next_day=True
+    if len(names)>1:
+        st.markdown("**Thứ tự giảng viên đi dạy**")
+        selection=st.multiselect("Chọn lần lượt người đi trước, rồi người tiếp theo",
+            sorted(names),key="teachers_"+scope_key,placeholder="Để trống để xếp tự động")
+        if selection:
+            if multiple:
+                by_place=st.radio("Áp dụng thứ tự",["Từng học phần","Gộp các học phần cùng địa phương"],
+                                  key="by_place_"+scope_key)== "Gộp các học phần cùng địa phương"
+            next_day=st.checkbox("Người tiếp theo bắt đầu từ ngày sau",True,key="next_"+scope_key)
+            ordered_names=selection+[n for n in names if n not in selection]
+            st.write(" → ".join(f"{i}. {n}" for i,n in enumerate(ordered_names,1)))
+            st.caption("Người chưa chọn được xếp cuối theo thứ tự xuất hiện trong lịch. Bỏ tên và chọn lại để đổi vị trí. Xóa hết để trở về tự động.")
+            st.caption("Giữ nguyên giảng viên chính và các buổi khóa. Thứ tự áp dụng cho lần tạo phương án này. Ngày nghỉ hoặc lịch bận có thể tạo khoảng trống.")
+            selection=ordered_names
+    return selection,by_place,next_day
+
+
 def preview(rows,plan,future=False,upload=False):
     import planning17 as pl
     import academic_test
@@ -65,23 +86,8 @@ def preview(rows,plan,future=False,upload=False):
             st.caption("Chỉ đảo những bài đã cho phép trong Phòng và thứ tự bài. Thứ tự cố định có thể khiến giảng viên phải quay lại.")
     base=pl.prepare(rows,plan,locked)
     names=list(dict.fromkeys(x.lecturer for x in ts.ordered(base) if x.schedule_id in codes))
-    selection=[]
-    by_place=False
-    next_day=True
-    if continuous and len(names)>1:
-        st.markdown("**Thứ tự giảng viên đi dạy**")
-        scope_key=pl.signature([sorted(codes),sorted(names),future,upload])
-        selection=st.multiselect("Chọn lần lượt người đi trước, rồi người tiếp theo",
-            sorted(names),key="teachers_"+scope_key,placeholder="Để trống để xếp tự động")
-        if selection:
-            if len(codes)>1:
-                by_place=st.radio("Áp dụng thứ tự",["Từng học phần","Gộp các học phần cùng địa phương"],
-                                  key="by_place_"+scope_key)== "Gộp các học phần cùng địa phương"
-            next_day=st.checkbox("Người tiếp theo bắt đầu từ ngày sau",True,key="next_"+scope_key)
-            ordered_names=selection+[n for n in names if n not in selection]
-            st.write(" → ".join(f"{i}. {n}" for i,n in enumerate(ordered_names,1)))
-            st.caption("Người chưa chọn được xếp cuối theo thứ tự xuất hiện trong lịch. Bỏ tên và chọn lại để đổi vị trí. Xóa hết để trở về tự động.")
-            st.caption("Giữ nguyên giảng viên chính và các buổi khóa. Thứ tự áp dụng cho lần tạo phương án này. Ngày nghỉ hoặc lịch bận có thể tạo khoảng trống.")
+    selection,by_place,next_day=teacher_controls(names if continuous else [],len(codes)>1,
+        pl.signature([sorted(codes),sorted(names),future,upload]))
     if selection:
         fresh=True
         sub=False
@@ -107,7 +113,7 @@ def preview(rows,plan,future=False,upload=False):
         perday=st.number_input("Phụ cấp mỗi ngày đi tỉnh (đ)",0,100000000,prev.get("perday",0))
     cfg=dict(continuous=continuous,fresh=fresh,home=home,cap=cap,span=span,wait=wait,minutes=minutes,routes=routes,fare=fare,perday=perday,sub=sub)
     if selection:
-        cfg.update(teacher_order=ordered_names,order_codes=sorted(codes),by_place=by_place,next_day=next_day)
+        cfg.update(teacher_order=selection,order_codes=sorted(codes),by_place=by_place,next_day=next_day)
     st.caption(f"Tối đa {cap} ca/ngày · mặc định {minutes} phút đổi địa phương · gom tối đa {span} ngày/chuyến. Ngày công tác ước tính từ ngày dạy đầu đến cuối, chưa tính hành trình đi và về. Mỗi lượt theo tổ chiếm một ca. Hãy kiểm tra ghi chú tự do trong Excel.")
     token=sha256(repr((rows,base,plan,goal,cfg,sorted(locked),sorted(codes))).encode()).hexdigest()
     if st.button("Tạo phương án",disabled=len(locked)==len(rows),type="primary"):
