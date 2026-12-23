@@ -55,9 +55,10 @@ def preview(rows,plan,future=False,upload=False):
     continuous=goal=="Dạy liên tục"
     if continuous:
         st.caption("Ưu tiên đúng hạn, sau đó giảm lượt quay lại trong mỗi mã lịch (A → B → A) và dồn các ngày dạy tại cùng địa phương.")
-        if st.checkbox("Cho phép đảo thứ tự tất cả bài trong phạm vi đã chọn",False,
+        if st.checkbox("Cho phép đảo thứ tự tất cả bài trong phạm vi đã chọn",True,
                        key="flex_all_"+pl.signature(sorted(codes)),
-                       help="Chỉ bật khi các bài không có yêu cầu học trước. Khi duyệt, quy tắc này được lưu cùng lịch. Buổi khóa vẫn giữ nguyên."):
+                       help="Tắt nếu có bài yêu cầu học trước. Khi duyệt, quy tắc này được lưu cùng lịch. Buổi khóa vẫn giữ nguyên."):
+            st.caption("Khi duyệt, quy tắc đảo thứ tự bài sẽ được lưu cho các mã đã chọn. Tắt tùy chọn trên nếu cần giữ thứ tự bài.")
             for code in codes:
                 plan["courses"][code]["flex"]=sorted({x.stt for x in rows if x.schedule_id==code})
         else:
