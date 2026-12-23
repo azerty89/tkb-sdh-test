@@ -51,7 +51,17 @@ def preview(rows,plan,future=False,upload=False):
         locked.update(st.multiselect("Khóa thêm buổi",[k for k in by if k not in locked],
             format_func=lambda k:f"{describe(by[k])} · {label(k[0])} · Bài {k[1]} · {k[2]}",placeholder="Buổi đã điểm danh tự động khóa"))
     st.caption(f"{len(rows)-len(locked)} lượt có thể xếp · {len(locked)} giữ nguyên · {len(protected)} đã điểm danh. Đối chiếu toàn kỳ.")
-    goal=st.radio("Ưu tiên",["Tiến độ","Gom chuyến","Ngày người","Cân bằng"],index=1,horizontal=True)
+    goal=st.radio("Ưu tiên",["Dạy liên tục","Tiến độ","Gom chuyến","Ngày người","Cân bằng"],index=0,horizontal=True)
+    continuous=goal=="Dạy liên tục"
+    if continuous:
+        st.caption("Ưu tiên đúng hạn, sau đó giảm lượt quay lại trong mỗi mã lịch (A → B → A) và dồn các ngày dạy tại cùng địa phương.")
+        if st.checkbox("Cho phép đảo thứ tự tất cả bài trong phạm vi đã chọn",False,
+                       key="flex_all_"+pl.signature(sorted(codes)),
+                       help="Chỉ bật khi các bài không có yêu cầu học trước. Khi duyệt, quy tắc này được lưu cùng lịch. Buổi khóa vẫn giữ nguyên."):
+            for code in codes:
+                plan["courses"][code]["flex"]=sorted({x.stt for x in rows if x.schedule_id==code})
+        else:
+            st.caption("Chỉ đảo những bài đã cho phép trong Phòng và thứ tự bài. Thứ tự cố định có thể khiến giảng viên phải quay lại.")
     fresh=future or st.checkbox("Xếp lại từ ngày bắt đầu",help="Bỏ mốc cũ của các buổi được phép xếp lại.")
     sub=st.checkbox("Cho phép đổi sang giảng viên dự phòng đã phân công",False)
     base=pl.prepare(rows,plan,locked)
@@ -72,7 +82,7 @@ def preview(rows,plan,future=False,upload=False):
                 routes[a,b]=st.number_input(f"{a} ↔ {b} (phút)",0,2880,saved_limits["routes"].get((a,b),minutes))
         fare=st.number_input("Chi phí mỗi chuyến (đ)",0,100000000,prev.get("fare",0))
         perday=st.number_input("Phụ cấp mỗi ngày đi tỉnh (đ)",0,100000000,prev.get("perday",0))
-    cfg=dict(fresh=fresh,home=home,cap=cap,span=span,wait=wait,minutes=minutes,routes=routes,fare=fare,perday=perday,sub=sub)
+    cfg=dict(continuous=continuous,fresh=fresh,home=home,cap=cap,span=span,wait=wait,minutes=minutes,routes=routes,fare=fare,perday=perday,sub=sub)
     st.caption(f"Tối đa {cap} ca/ngày · mặc định {minutes} phút đổi địa phương · gom tối đa {span} ngày/chuyến. Ngày công tác ước tính từ ngày dạy đầu đến cuối, chưa tính hành trình đi và về. Mỗi lượt theo tổ chiếm một ca. Hãy kiểm tra ghi chú tự do trong Excel.")
     token=sha256(repr((rows,base,plan,goal,cfg,sorted(locked),sorted(codes))).encode()).hexdigest()
     if st.button("Tạo phương án",disabled=len(locked)==len(rows),type="primary"):
@@ -104,6 +114,9 @@ def preview(rows,plan,future=False,upload=False):
     stats[original]=ts.metrics(subset(rows),plan,cfg) if not future else Counter()
     def rank(k):
         m=stats[k]
+        if continuous:
+            return (m["Vượt hạn"],m["Lượt quay lại"],m["Đợt dạy tách thêm"],m["Chuyến"],
+                    m["Ngày người đi tỉnh"],len(set(choices[k])-set(rows)),not k.startswith(goal))
         return (*pl.ranking(m,goal),not k.startswith(goal),len(set(choices[k])-set(rows)))
     best=min(result,key=rank)
     st.subheader("Kết quả xếp lịch")
@@ -119,6 +132,14 @@ def preview(rows,plan,future=False,upload=False):
     cols=st.columns(3)
     for col,k in zip(cols,["Chuyến","Ngày người đi tỉnh","Chuyến nhiều môn"]):
         col.metric(k,f"{stats[original][k]} → {stats[name][k]}")
+    if continuous:
+        counts=stats[name]
+        for metric in ("Lượt quay lại","Đợt dạy tách thêm"):
+            before="" if future else str(stats[original][metric])+" → "
+            st.write(f"{metric} · {before}{counts[metric]}")
+        st.caption("Mỗi lần dạy lại sau người khác trong cùng mã lịch tính một lượt quay lại. Mỗi khoảng nghỉ ít nhất một ngày tại cùng địa phương tính một lần tách đợt, kể cả cuối tuần.")
+        if counts["Lượt quay lại"] or counts["Đợt dạy tách thêm"]:
+            st.warning("Còn lịch bị tách đợt. Kiểm tra thứ tự bài, ca học, buổi khóa và lịch bận trước khi duyệt.")
     nteacher=sum(x.lecturer!=by[ts.key(x)].lecturer for x in part)
     st.write(f"{nteacher} lượt đổi người dạy · {stats[name]['Vượt hạn']} lượt vượt hạn trong phạm vi")
     if not changed:
