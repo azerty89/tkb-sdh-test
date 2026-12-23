@@ -270,7 +270,7 @@ def block_order(rows,plan,cfg,locked):
                 return 1
             return active.get((person,d),0)
         one=timedelta(days=1)
-        for person in {x.lecturer for x in part}:
+        for person in sorted({x.lecturer for x in part}):
             for day in sorted(days|{d+one for d in days}):
                 begin=model.new_bool_var("")
                 model.add(begin>=present(person,day)-present(person,day-one))
