@@ -63,9 +63,31 @@ def preview(rows,plan,future=False,upload=False):
                 plan["courses"][code]["flex"]=sorted({x.stt for x in rows if x.schedule_id==code})
         else:
             st.caption("Chỉ đảo những bài đã cho phép trong Phòng và thứ tự bài. Thứ tự cố định có thể khiến giảng viên phải quay lại.")
-    fresh=future or st.checkbox("Xếp lại từ ngày bắt đầu",help="Bỏ mốc cũ của các buổi được phép xếp lại.")
-    sub=st.checkbox("Cho phép đổi sang giảng viên dự phòng đã phân công",False)
     base=pl.prepare(rows,plan,locked)
+    names=list(dict.fromkeys(x.lecturer for x in ts.ordered(base) if x.schedule_id in codes))
+    selection=[]
+    by_place=False
+    next_day=True
+    if continuous and len(names)>1:
+        st.markdown("**Thứ tự giảng viên đi dạy**")
+        scope_key=pl.signature([sorted(codes),sorted(names),future,upload])
+        selection=st.multiselect("Chọn lần lượt người đi trước, rồi người tiếp theo",
+            sorted(names),key="teachers_"+scope_key,placeholder="Để trống để xếp tự động")
+        if selection:
+            if len(codes)>1:
+                by_place=st.radio("Áp dụng thứ tự",["Từng học phần","Gộp các học phần cùng địa phương"],
+                                  key="by_place_"+scope_key)== "Gộp các học phần cùng địa phương"
+            next_day=st.checkbox("Người tiếp theo bắt đầu từ ngày sau",True,key="next_"+scope_key)
+            ordered_names=selection+[n for n in names if n not in selection]
+            st.write(" → ".join(f"{i}. {n}" for i,n in enumerate(ordered_names,1)))
+            st.caption("Người chưa chọn được xếp cuối theo thứ tự xuất hiện trong lịch. Bỏ tên và chọn lại để đổi vị trí. Xóa hết để trở về tự động.")
+            st.caption("Giữ nguyên giảng viên chính và các buổi khóa. Thứ tự áp dụng cho lần tạo phương án này. Ngày nghỉ hoặc lịch bận có thể tạo khoảng trống.")
+    if selection:
+        fresh=True
+        sub=False
+    else:
+        fresh=future or st.checkbox("Xếp lại từ ngày bắt đầu",help="Bỏ mốc cũ của các buổi được phép xếp lại.")
+        sub=st.checkbox("Cho phép đổi sang giảng viên dự phòng đã phân công",False)
     if any(not plan["courses"][k]["weekday"] and not plan["courses"][k]["sat"] for k in codes):
         st.error("Còn môn chưa có ca học. Chọn chỉnh riêng hoặc áp dụng chung.")
         return no
@@ -84,12 +106,19 @@ def preview(rows,plan,future=False,upload=False):
         fare=st.number_input("Chi phí mỗi chuyến (đ)",0,100000000,prev.get("fare",0))
         perday=st.number_input("Phụ cấp mỗi ngày đi tỉnh (đ)",0,100000000,prev.get("perday",0))
     cfg=dict(continuous=continuous,fresh=fresh,home=home,cap=cap,span=span,wait=wait,minutes=minutes,routes=routes,fare=fare,perday=perday,sub=sub)
+    if selection:
+        cfg.update(teacher_order=ordered_names,order_codes=sorted(codes),by_place=by_place,next_day=next_day)
     st.caption(f"Tối đa {cap} ca/ngày · mặc định {minutes} phút đổi địa phương · gom tối đa {span} ngày/chuyến. Ngày công tác ước tính từ ngày dạy đầu đến cuối, chưa tính hành trình đi và về. Mỗi lượt theo tổ chiếm một ca. Hãy kiểm tra ghi chú tự do trong Excel.")
     token=sha256(repr((rows,base,plan,goal,cfg,sorted(locked),sorted(codes))).encode()).hexdigest()
     if st.button("Tạo phương án",disabled=len(locked)==len(rows),type="primary"):
         st.session_state.pop("pick_"+token,None)
         with st.spinner("Đang kiểm tra ca, phòng, lớp, lịch bận và ghép chuyến…"):
             try:st.session_state.travel_result=(token,ts.solve(base,plan,cfg,locked))
+            except ts.OrderConflict as exc:
+                st.session_state.pop("travel_result",None)
+                st.error(str(exc))
+                st.caption("Lịch chung vẫn giữ nguyên. Có thể đổi thứ tự hoặc cho phép chuyển người trong cùng ngày.")
+                return no
             except ImportError:
                 st.error("Máy chủ chưa tải được OR-Tools. Lịch chung được giữ nguyên.")
                 return no
@@ -128,6 +157,13 @@ def preview(rows,plan,future=False,upload=False):
                for k in choices],"So_sanh_chuyen")
     chosen=choices[name]
     part=subset(chosen)
+    if selection:
+        st.markdown("**Thứ tự và ngày đi dạy dự kiến**")
+        for scope,blocks in ts.teaching_blocks(part,plan,cfg):
+            st.text(scope)
+            for i,(teacher,lessons) in enumerate(blocks,1):
+                dates=sorted({x.session_date for x in lessons})
+                st.write(f"{i}. {teacher} · {len(lessons)} buổi · "+", ".join(d.strftime("%d/%m/%Y") for d in dates))
     changed=[x for x in part if x!=by[ts.key(x)]]
     st.caption(f"{name} · Bản xem trước chưa lưu · {len(codes)} học phần/lớp · {len(part)} lượt · {len(changed)} lượt đổi")
     cols=st.columns(3)
