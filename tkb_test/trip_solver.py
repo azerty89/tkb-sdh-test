@@ -457,7 +457,98 @@ def improve(rows,plan,cfg,locked,mode):
         index(best,True)
     return ordered([x for group in courses.values() for x in group])
 
+class OrderConflict(ValueError):
+    """A requested teaching sequence cannot be used for this preview."""
+
+
+def teaching_blocks(rows,plan,cfg):
+    """Apply the selected sequence independently per course or destination."""
+    selected=set(cfg["order_codes"])
+    groups=defaultdict(lambda:defaultdict(list))
+    for x in rows:
+        if x.schedule_id in selected:
+            scope=city(plan,x) if cfg.get("by_place") else x.schedule_id
+            groups[scope][x.lecturer].append(x)
+    names=cfg["teacher_order"]
+    actual={x.lecturer for x in rows if x.schedule_id in selected}
+    if not groups or set(names)!=actual or len(set(names))!=len(names):
+        raise OrderConflict("Danh sách giảng viên đã thay đổi. Chọn lại thứ tự.")
+    for scope,parts in sorted(groups.items()):
+        yield scope,[(name,parts[name]) for name in names if name in parts]
+
+
+def next_start(part,cfg):
+    if cfg.get("next_day",True):
+        return (max(x.session_date for x in part).toordinal()+1)*1440
+    return max(map(end,part))
+
+
+def ordered_teaching(rows,plan,cfg,locked):
+    """Construct teacher blocks. Never fall back to an unordered solution."""
+    fixed=[x for x in rows if key(x) in locked]
+    if any(x.schedule_id not in cfg["order_codes"] and key(x) not in locked for x in rows):
+        raise OrderConflict("Cần khóa các buổi ngoài phạm vi đã chọn.")
+    taken=defaultdict(list)
+    for x in fixed:taken[x.session_date].append(x)
+    out=fixed[:]
+    for scope,blocks in teaching_blocks(rows,plan,cfg):
+        floor=0
+        for index,(name,part) in enumerate(blocks):
+            pinned=[x for x in part if key(x) in locked]
+            following=[x for _,later in blocks[index+1:] for x in later if key(x) in locked]
+            limit=min((stamp(x) for x in following),default=10**12)
+            if any(stamp(x)<floor or next_start([x],cfg)>limit for x in pinned):
+                raise OrderConflict(f"{scope} · Buổi khóa của {name} trái với thứ tự đã chọn.")
+            pending=[x for x in part if key(x) not in locked]
+            def priority(x):
+                c=plan["courses"][x.schedule_id]
+                return (not c.get("strict"),c["end"],x.schedule_id,x.stt,x.group_label)
+            pending.sort(key=priority)
+            placed=pinned[:]
+            if pending:
+                first=max(floor//1440,min(date.fromisoformat(plan["courses"][x.schedule_id]["start"]).toordinal() for x in pending))
+                last=max(date.fromisoformat(plan["courses"][x.schedule_id]["end"]).toordinal() for x in pending)
+                stop=min(limit//1440,max(first,last)+370)
+                for ordinal in range(first,stop+1):
+                    day=date.fromordinal(ordinal)
+                    shifts=sorted({s for x in pending for s in slots(plan,x,day)},key=lambda s:SHIFTS[s])
+                    for shift in shifts:
+                        if sum(z.lecturer==name for z in taken[day])>=cfg["cap"]:break
+                        for x in pending:
+                            if shift not in slots(plan,x,day):continue
+                            y=x._replace(session_date=day,shift=shift)
+                            if stamp(y)<floor or next_start([y],cfg)>limit or not free(plan,y):continue
+                            if not flexible(plan,x) and any(z.schedule_id==x.schedule_id and not flexible(plan,z)
+                                    and ((z.stt<x.stt and end(z)>stamp(y)) or (z.stt>x.stt and stamp(z)<end(y)))
+                                    for z in placed):continue
+                            if not allowed_load(plan,y,taken[day]):continue
+                            if any(overlaps(shift,z.shift) and room_or_class(y,z) for z in taken[day]):continue
+                            if any(z.lecturer==name and missing_time(plan,cfg,y,z)
+                                   for delta in range(-3,4) for z in taken.get(day+timedelta(days=delta),())):continue
+                            pending.remove(x)
+                            taken[day].append(y)
+                            placed.append(y)
+                            out.append(y)
+                            break
+                    if not pending:break
+                if pending:
+                    x=pending[0]
+                    raise OrderConflict(f"{scope} · Chưa tìm được ca cho {name}, bài {x.stt}, tổ {x.group_label} ({x.schedule_id}). Kiểm tra buổi khóa, lịch bận, ca và hạn kết thúc.")
+            floor=next_start(placed,cfg)
+    result=ordered(out)
+    for scope,blocks in teaching_blocks(result,plan,cfg):
+        for (_,a),(name,b) in zip(blocks,blocks[1:]):
+            if next_start(a,cfg)>min(map(stamp,b)):
+                raise OrderConflict(f"{scope} · Không thể giữ đúng lượt của {name}.")
+    errors=validate(result,plan,cfg,rows,locked,True)
+    if errors:
+        raise OrderConflict("Chưa thể xếp theo thứ tự đã chọn. "+", ".join(errors)+". Kiểm tra quy tắc đảo bài và các buổi khóa.")
+    return {"Theo thứ tự giảng viên":result}
+
+
 def solve(rows,plan,cfg,locked):
+    if cfg.get("teacher_order"):
+        return ordered_teaching(rows,plan,cfg,locked)
     base=None
     if not cfg.get("fresh") and not validate(rows,plan,cfg,rows,locked,True):base=rows
     if not base:

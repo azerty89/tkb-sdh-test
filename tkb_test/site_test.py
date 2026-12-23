@@ -81,8 +81,8 @@ def check_test_storage():
             return "TEST · Chưa khởi tạo được khóa máy chủ"
 
 
-@st.cache_resource(show_spinner=False, max_entries=1)
-def check_continuous_teaching():
+@st.cache_resource(show_spinner=False, max_entries=5)
+def check_continuous_teaching(order,next_day):
     # Fixed synthetic case only. No session role, storage or external services.
     from datetime import date
     from synthetic import Row
@@ -94,7 +94,13 @@ def check_continuous_teaching():
     plan=dict(courses={"QA":course},blocked=[])
     cfg=dict(home="H",cap=2,wait=0,span=5,minutes=480,routes={},sub=False,
              continuous=True,fare=0,perday=0)
-    result=ts.solve(rows,plan,cfg,set())["Dạy liên tục · CP-SAT"]
+    if order:
+        if order not in (("A","B"),("B","A")):
+            raise ValueError("QA")
+        cfg.update(teacher_order=order,order_codes=["QA"],next_day=next_day)
+    result=next(iter(ts.solve(rows,plan,cfg,set()).values())) if order else ts.solve(rows,plan,cfg,set())["Dạy liên tục · CP-SAT"]
+    if order and [x.lecturer for x in ts.ordered(result)]!=[name for name in order for _ in range(2)]:
+        raise ValueError("QA")
     sequence=" → ".join(x.lecturer for x in ts.ordered(result))
     if ts.validate(result,plan,cfg,rows,set()) or any(ts.continuity(result,plan).values()):
         raise ValueError("QA")
@@ -111,7 +117,7 @@ if ss.get("staff_id") and not any(r==ss.get("role") and n==ss.staff_id for r,n,_
     ss.clear()
 if "role" not in ss:
     st.title("Giáo vụ sau đại học")
-    st.caption("TEST · GĐ17.1 · Dạy liên tục và đảo thứ tự bài · Không gửi email thật")
+    st.caption("TEST · GĐ17.2 · Chọn thứ tự giảng viên đi dạy · Không gửi email thật")
     with st.form("login", clear_on_submit=True):
         role=st.selectbox("Vai trò",list(roles)+["Giảng viên"])
         value=st.text_input("Mật khẩu TEST",type="password")
@@ -128,9 +134,11 @@ if "role" not in ss:
                 st.error("Mật khẩu TEST chưa đúng.")
     with st.expander("Thử xếp liên tục trên 4 buổi mẫu"):
         st.caption("Dữ liệu giả · Không lưu vào lịch chung")
+        from travel_ui import teacher_controls
+        sample_order,_,sample_next=teacher_controls(["A","B"],False,"qa_only")
         if st.button("Xếp thử A → B → A → B"):
             try:
-                st.success(f"{check_continuous_teaching()} · 4 buổi · 0 lượt quay lại")
+                st.success(f"{check_continuous_teaching(tuple(sample_order),sample_next)} · 4 buổi · 0 lượt quay lại")
             except Exception:
                 st.warning("Chưa xác minh được bộ xếp lịch. Lịch chung vẫn giữ nguyên.")
     status = check_test_storage()

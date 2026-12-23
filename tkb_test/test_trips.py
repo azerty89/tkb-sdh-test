@@ -72,3 +72,53 @@ class TestTravel(TestCase):
         b=b._replace(schedule_id="A",stt=2,cohort=a.cohort)
         result=t.compact_days([a,b],self.plan,self.cfg,{t.key(a)})
         self.assertEqual([x.session_date.day for x in result],[4,5])
+
+    def manual(self):
+        self.plan["courses"]["A"]["flex"]=[1,2,3,4]
+        return dict(self.cfg,teacher_order=["Bình","An"],order_codes=["A"])
+
+    def test_selected_reverse(self):
+        rows=self.sequence()
+        cfg=self.manual()
+        for names in (["Bình","An"],["An","Bình"]):
+            cfg["teacher_order"]=names
+            result=t.solve(rows,self.plan,cfg,set())
+            self.assertEqual(len(result),1)
+            opt=next(iter(result.values()))
+            self.assertEqual([x.lecturer for x in opt],[names[0]]*2+[names[1]]*2)
+            self.assertFalse(t.validate(opt,self.plan,cfg,rows,set()))
+
+    def test_order_locks_and_deadline(self):
+        rows=self.sequence()
+        cfg=self.manual()
+        with self.assertRaises(t.OrderConflict):
+            t.solve(rows,self.plan,cfg,{t.key(rows[0])})
+        self.plan["courses"]["A"].update(strict=True,end="2027-01-06")
+        with self.assertRaises(t.OrderConflict):
+            t.solve(rows,self.plan,cfg,set())
+
+    def test_order_respects_fixed_lessons(self):
+        cfg=self.manual()
+        self.plan["courses"]["A"]["flex"]=[]
+        with self.assertRaises(t.OrderConflict):
+            t.solve(self.sequence(),self.plan,cfg,set())
+
+    def test_handover(self):
+        cfg=self.manual()
+        self.plan["courses"]["A"]["weekday"]="SANG+CHIEU"
+        for same in (True,False):
+            result=t.solve(self.sequence()[:2],self.plan,dict(cfg,next_day=not same),set())
+            a,b=next(iter(result.values()))
+            self.assertEqual(a.session_date==b.session_date,same)
+            self.assertLessEqual(t.end(a),t.stamp(b))
+
+    def test_combined_destination_and_other_course(self):
+        cfg=self.manual()
+        rows=self.sequence()+[self.rows[1]]
+        result=next(iter(t.solve(rows,self.plan,cfg,{t.key(rows[-1])}).values()))
+        self.assertIn(rows[-1],result)
+        cfg.update(by_place=True,order_codes=["A","B"])
+        self.plan["blocked"]=[["2027-01-04","2027-01-04","Bình","Sáng"]]
+        result=next(iter(t.solve(rows,self.plan,cfg,set()).values()))
+        self.assertEqual([x.lecturer for x in result],["Bình"]*2+["An"]*3)
+        self.assertTrue(all(t.free(self.plan,x) for x in result))
