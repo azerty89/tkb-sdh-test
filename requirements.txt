@@ -19,3 +19,4 @@ ortools==9.15.6755
 # G16.2 Reload linked assignment and schedule views
 # G16.3 Consistent timetable validation across views
 # G17 Separate lesson assignments, review and publish scheduling
+# G17.1 Reload trip_solver and travel_ui for continuous teaching.
