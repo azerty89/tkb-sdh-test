@@ -81,6 +81,26 @@ def check_test_storage():
             return "TEST · Chưa khởi tạo được khóa máy chủ"
 
 
+@st.cache_data(show_spinner=False, max_entries=1)
+def check_continuous_teaching():
+    # Fixed synthetic case only. No session role, storage or external services.
+    from datetime import date
+    from synthetic import Row
+    import trip_solver as ts
+    rows=[Row("QA",date(2027,1,4+i),"Sáng",i+1,"Chung",name,"P","QA","L",3,"LT")
+          for i,name in enumerate("ABAB")]
+    course=dict(start="2027-01-04",end="2027-01-07",strict=True,weekday="SANG",
+                sat="",location="X",flex=[1,2,3,4])
+    plan=dict(courses={"QA":course},blocked=[])
+    cfg=dict(home="H",cap=2,wait=0,span=5,minutes=480,routes={},sub=False,
+             continuous=True,fare=0,perday=0)
+    result=ts.solve(rows,plan,cfg,set())["Dạy liên tục · CP-SAT"]
+    sequence=" → ".join(x.lecturer for x in ts.ordered(result))
+    if ts.validate(result,plan,cfg,rows,set()) or any(ts.continuity(result,plan).values()):
+        raise ValueError("QA")
+    return sequence
+
+
 roles={"Giáo vụ":"TEST_ADMIN_PASSWORD","Chỉ xem lịch":"TEST_VIEWER_PASSWORD"}
 keys={role:password(key) for role,key in roles.items()}
 if not all(isinstance(v,str) and len(v)>=12 for v in keys.values()) or len(set(keys.values()))!=2:
@@ -91,7 +111,7 @@ if ss.get("staff_id") and not any(r==ss.get("role") and n==ss.staff_id for r,n,_
     ss.clear()
 if "role" not in ss:
     st.title("Giáo vụ sau đại học")
-    st.caption("TEST · GĐ17 · Phân công theo bài và xếp lịch · Không gửi email thật")
+    st.caption("TEST · GĐ17.1 · Dạy liên tục và đảo thứ tự bài · Không gửi email thật")
     with st.form("login", clear_on_submit=True):
         role=st.selectbox("Vai trò",list(roles)+["Giảng viên"])
         value=st.text_input("Mật khẩu TEST",type="password")
@@ -106,6 +126,13 @@ if "role" not in ss:
                 st.rerun()
             else:
                 st.error("Mật khẩu TEST chưa đúng.")
+    with st.expander("Thử xếp liên tục trên 4 buổi mẫu"):
+        st.caption("Dữ liệu giả · Không lưu vào lịch chung")
+        if st.button("Xếp thử A → B → A → B"):
+            try:
+                st.success(f"{check_continuous_teaching()} · 4 buổi · 0 lượt quay lại")
+            except Exception:
+                st.warning("Chưa xác minh được bộ xếp lịch. Lịch chung vẫn giữ nguyên.")
     status = check_test_storage()
     if status is not None:
         st.caption(status)
