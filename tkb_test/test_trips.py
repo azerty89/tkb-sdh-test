@@ -34,3 +34,41 @@ class TestTravel(TestCase):
         self.assertFalse(t.validate(rows,self.plan,self.cfg,rows,fixed,True))
         self.assertTrue(t.validate(rows,self.plan,self.cfg,rows,{t.key(a)},True))
         self.assertTrue(t.validate([a,a],self.plan,self.cfg,rows,fixed))
+
+    def sequence(self):
+        a=self.rows[0]
+        return [a._replace(stt=i,lecturer=p,session_date=date(2027,1,3+i))
+                for i,p in enumerate(["An","Bình","An","Bình"],1)]
+
+    def test_contiguous_teaching(self):
+        rows=self.sequence()
+        self.plan["courses"]["A"]["flex"]=[1,2,3,4]
+        opt=t.solve(rows,self.plan,dict(self.cfg,continuous=True),set())["Dạy liên tục · CP-SAT"]
+        self.assertEqual(t.continuity(rows,self.plan)["Lượt quay lại"],2)
+        self.assertEqual(sum(t.continuity(opt,self.plan).values()),0)
+        self.assertFalse(t.validate(opt,self.plan,self.cfg,rows,set()))
+        self.assertEqual({t.key(x):x.lecturer for x in rows},{t.key(x):x.lecturer for x in opt})
+
+    def test_order_lock_and_absence(self):
+        rows=self.sequence()
+        self.assertEqual(t.block_order(rows,self.plan,self.cfg,set()),rows)
+        self.plan["courses"]["A"]["flex"]=[1,2,3,4]
+        self.plan["blocked"]=[["2027-01-05","2027-01-05","An","Sáng"]]
+        locked={t.key(rows[0])}
+        opt=t.solve(rows,self.plan,dict(self.cfg,continuous=True),locked)["Dạy liên tục · CP-SAT"]
+        self.assertIn(rows[0],opt)
+        self.assertFalse(t.validate(opt,self.plan,self.cfg,rows,locked))
+        self.assertTrue(all(t.free(self.plan,x) for x in opt))
+
+    def test_parallel_groups_are_one_slot(self):
+        a,b,_,_=self.sequence()
+        b=b._replace(session_date=a.session_date,stt=a.stt,group_label="2",room="B")
+        day2=date(2027,1,5)
+        part=[a,b,a._replace(stt=2,session_date=day2),b._replace(stt=2,session_date=day2)]
+        self.assertEqual(sum(t.continuity(part,self.plan).values()),0)
+
+    def test_close_empty_days_without_reordering(self):
+        a,b=self.rows
+        b=b._replace(schedule_id="A",stt=2,cohort=a.cohort)
+        result=t.compact_days([a,b],self.plan,self.cfg,{t.key(a)})
+        self.assertEqual([x.session_date.day for x in result],[4,5])

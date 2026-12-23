@@ -136,10 +136,166 @@ def trips(rows,plan,cfg):
         t["idle"]=t["duration"]-len(t["days"])
     return out
 
+def continuity(rows,plan):
+    """Count re-entries per course, treating concurrent groups as one teaching slot."""
+    courses=defaultdict(dict)
+    days=defaultdict(set)
+    for x in ordered(rows):
+        courses[x.schedule_id].setdefault(stamp(x),set()).add(x.lecturer)
+        days[x.lecturer,city(plan,x)].add(x.session_date)
+    returns=0
+    for slots_by_time in courses.values():
+        seen=set()
+        previous=set()
+        for people in slots_by_time.values():
+            returns+=len((people-previous)&seen)
+            seen.update(people)
+            previous=people
+    breaks=sum(d-timedelta(days=1) not in dates for dates in days.values() for d in dates)-len(days)
+    return {"Lượt quay lại":returns,"Đợt dạy tách thêm":breaks}
+
+
+def compact_days(rows,plan,cfg,locked):
+    """Pack into neighbouring dates, without adding re-entries or late sessions."""
+    days=defaultdict(list)
+    courses=defaultdict(list)
+    staff=defaultdict(list)
+    def index(x,add):
+        for bucket in (days[x.session_date],courses[x.schedule_id],staff[x.lecturer]):
+            bucket.append(x) if add else bucket.remove(x)
+    for x in rows:index(x,True)
+    for x in ordered(rows):
+        if key(x) in locked:continue
+        group=courses[x.schedule_id]
+        site=city(plan,x)
+        other=staff[x.lecturer]
+        nearby={z.session_date for z in other if z!=x and city(plan,z)==site}
+        if not nearby:continue
+        def score(y):
+            dates=nearby|{y.session_date}
+            return (late(plan,y),continuity(group+[y],plan)["Lượt quay lại"],
+                    sum(d-timedelta(days=1) not in dates for d in dates),len(dates))
+        index(x,False)
+        best=x
+        value=score(x)
+        fixed=[z for z in group if not flexible(plan,z) and not flexible(plan,x)]
+        lo=max((end(z) for z in fixed if z.stt<x.stt),default=0)
+        hi=min((stamp(z) for z in fixed if z.stt>x.stt),default=10**12)
+        targets={d+timedelta(days=n) for d in nearby for n in (0,1,-1)}
+        for d in sorted(targets,key=lambda d:(abs((d-x.session_date).days),d)):
+            if not lo//1440<=d.toordinal()<=hi//1440:continue
+            if d>max(x.session_date,date.fromisoformat(plan["courses"][x.schedule_id]["end"])):continue
+            if sum(z.lecturer==x.lecturer for z in days[d])>=cfg["cap"]:continue
+            for s in slots(plan,x,d):
+                y=x._replace(session_date=d,shift=s)
+                if stamp(y)<lo or end(y)>hi or not free(plan,y) or not allowed_load(plan,y,days[d]):continue
+                if any(overlaps(s,z.shift) and room_or_class(y,z) for z in days[d]):continue
+                if any(missing_time(plan,cfg,y,z) for z in other if abs((z.session_date-d).days)<=3):continue
+                trial=score(y)
+                if trial<value:best,value=y,trial
+        index(best,True)
+    return ordered([x for group in courses.values() for x in group])
+
+
+def block_order(rows,plan,cfg,locked):
+    """Permute whole simultaneous sessions, keeping each teacher, room and group."""
+    from ortools.sat.python import cp_model
+    by_course=defaultdict(list)
+    for x in ordered(rows):
+        by_course[x.schedule_id].append(x)
+    for code,part in by_course.items():
+        if not any(flexible(plan,x) and key(x) not in locked for x in part):
+            continue
+        bundles=defaultdict(list)
+        for x in part:
+            bundles[stamp(x)].append(x)
+        blocks=list(bundles.values())
+        if not 2<=len(blocks)<=64:
+            continue
+        outside=defaultdict(list)
+        for k,group in by_course.items():
+            if k!=code:
+                for x in group:
+                    outside[x.session_date].append(x)
+        model=cp_model.CpModel()
+        targets=defaultdict(list)
+        teach=defaultdict(list)
+        daily=defaultdict(list)
+        moves=[]
+        for i,block in enumerate(blocks):
+            fixed=any(key(x) in locked or not flexible(plan,x) for x in block)
+            opts=[]
+            for j,dest in enumerate(blocks):
+                if i!=j and (fixed or len(block)!=len(dest)):
+                    continue
+                day=dest[0].session_date
+                trial=[x._replace(session_date=day,shift=dest[0].shift) for x in block]
+                if i!=j:
+                    if any(not free(plan,y) or y.shift not in slots(plan,y,day) for y in trial):
+                        continue
+                    if any(overlaps(y.shift,z.shift) and room_or_class(y,z)
+                           for y in trial for z in outside[day]):
+                        continue
+                    if any(y.lecturer==z.lecturer and missing_time(plan,cfg,y,z)
+                           for delta in range(-3,4) for z in outside.get(day+timedelta(days=delta),())
+                           for y in trial):
+                        continue
+                v=model.new_bool_var("")
+                model.add_hint(v,int(i==j))
+                opts.append(v)
+                targets[j].append((v,trial))
+                if i!=j:moves.append(v)
+                for y in trial:
+                    teach[y.lecturer,j].append(v)
+                    daily[y.lecturer,day].append(v)
+            model.add_exactly_one(opts)
+        for options in targets.values():
+            model.add_exactly_one([v for v,_ in options])
+        active={}
+        for (person,day),vs in daily.items():
+            used=sum(z.lecturer==person for z in outside[day])
+            model.add(sum(vs)<=cfg["cap"]-used)
+            active[person,day]=model.new_bool_var("")
+            model.add_max_equality(active[person,day],vs)
+        starts=[]
+        for (person,j),vs in teach.items():
+            begin=model.new_bool_var("")
+            model.add(begin>=sum(vs)-sum(teach.get((person,j-1),())))
+            starts.append(begin)
+        breaks=[]
+        site=city(plan,part[0])
+        days={x.session_date for x in part}
+        def present(person,d):
+            if any(z.lecturer==person and city(plan,z)==site for z in outside.get(d,())):
+                return 1
+            return active.get((person,d),0)
+        one=timedelta(days=1)
+        for person in sorted({x.lecturer for x in part}):
+            for day in sorted(days|{d+one for d in days}):
+                begin=model.new_bool_var("")
+                model.add(begin>=present(person,day)-present(person,day-one))
+                breaks.append(begin)
+        n=len(blocks)+1
+        model.minimize((sum(starts)*(len(breaks)+1)+sum(breaks))*n+sum(moves))
+        solver=cp_model.CpSolver()
+        solver.parameters.num_search_workers=1
+        solver.parameters.max_deterministic_time=0.08
+        solver.parameters.max_time_in_seconds=0.5
+        if solver.solve(model) not in (cp_model.FEASIBLE,cp_model.OPTIMAL):
+            continue
+        candidate=[x for j in range(len(blocks)) for v,trial in targets[j] if solver.value(v) for x in trial]
+        old=[x for group in by_course.values() for x in group]
+        new=[x for x in old if x.schedule_id!=code]+candidate
+        if (tuple(continuity(new,plan).values())<tuple(continuity(old,plan).values())
+                and not validate(new,plan,cfg,rows,locked,True)):
+            by_course[code]=candidate
+    return ordered([x for group in by_course.values() for x in group])
+
+
 def metrics(rows,plan,cfg):
     tt=trips(rows,plan,cfg)
     days=sum(t["duration"] for t in tt)
-    return {"Chuyến":len(tt),"Ngày người đi tỉnh":days,"Ngày chờ":sum(t["idle"] for t in tt),
+    return {**continuity(rows,plan),"Chuyến":len(tt),"Ngày người đi tỉnh":days,"Ngày chờ":sum(t["idle"] for t in tt),
         "Chuyến nhiều môn":sum(len(t["codes"])>1 for t in tt),
         "Ngày người giảng toàn kỳ":len({(x.lecturer,x.session_date) for x in rows}),
         "Vượt hạn":sum(late(plan,x) for x in rows),
@@ -165,9 +321,23 @@ def seed(rows,plan,cfg,locked):
     for k,group in sorted(courses.items(),key=priority):
         floor=0
         start=date.fromisoformat(plan["courses"][k]["start"])
-        for n in sorted({x.stt for x in group}):
+        sequence=sorted({x.stt for x in group})
+        pack=cfg.get("pack") and all(flexible(plan,x) and key(x) not in locked for x in group)
+        if pack:
+            teachers={n:{x.lecturer for x in group if x.stt==n} for n in sequence}
+            remaining=set(sequence)
+            sequence=[]
+            last=set()
+            seen=set()
+            while remaining:
+                n=min(remaining,key=lambda n:(len((teachers[n]-last)&seen),-len(teachers[n]&last),n))
+                remaining.remove(n)
+                sequence.append(n)
+                last=teachers[n]
+                seen.update(last)
+        for n in sequence:
             previous=floor
-            loose=n in plan["courses"][k].get("flex",[])
+            loose=not pack and n in plan["courses"][k].get("flex",[])
             if loose:floor=0
             stage=[]
             for x in sorted([r for r in group if r.stt==n],key=stamp):
@@ -297,6 +467,8 @@ def solve(rows,plan,cfg,locked):
             if candidate and not validate(candidate,plan,cfg,rows,locked,True):
                 candidates.append(candidate)
         if candidates:base=min(candidates,key=lambda v:(sum(late(plan,x) for x in v),sum(stamp(x) for x in v)))
+    if not base and cfg.get("continuous") and any(flexible(plan,x) for x in rows):
+        base=seed(rows,plan,dict(cfg,pack=True),locked)
     if not base or validate(base,plan,cfg,rows,locked,True):return {}
     solutions={"Mốc so sánh":base}
     for i,name in enumerate(MODES):
@@ -304,4 +476,18 @@ def solve(rows,plan,cfg,locked):
         refined=improve(assigned,plan,cfg,locked,i)
         if not validate(refined,plan,cfg,rows,locked,True):
             solutions[name+" · "+method]=refined
+    if cfg.get("continuous"):
+        def priority(v):
+            return (sum(late(plan,x) for x in v),*continuity(v,plan).values(),len(trips(v,plan,cfg)))
+        start=min(solutions.values(),key=priority)
+        if any(flexible(plan,x) for x in rows):
+            packed=seed(rows,plan,dict(cfg,pack=True),locked)
+            if packed and not validate(packed,plan,cfg,rows,locked,True) and priority(packed)<priority(start):
+                start=packed
+        grouped=block_order(start,plan,cfg,locked)
+        compact=compact_days(grouped,plan,cfg,locked)
+        if priority(compact)<priority(grouped) and not validate(compact,plan,cfg,rows,locked,True):
+            grouped=compact
+        if not validate(grouped,plan,cfg,rows,locked,True):
+            solutions["Dạy liên tục · CP-SAT"]=grouped
     return solutions
