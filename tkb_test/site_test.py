@@ -81,7 +81,7 @@ def check_test_storage():
             return "TEST · Chưa khởi tạo được khóa máy chủ"
 
 
-@st.cache_data(show_spinner=False, max_entries=1)
+@st.cache_resource(show_spinner=False, max_entries=1)
 def check_continuous_teaching():
     # Fixed synthetic case only. No session role, storage or external services.
     from datetime import date
